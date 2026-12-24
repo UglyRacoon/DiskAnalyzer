@@ -1,0 +1,62 @@
+namespace diskanalyzer
+
+test "format_size uses binary units and comma decimals" {
+    assert format_size(0u64) == "0 Б"
+    assert format_size(1023u64) == "1023 Б"
+    assert format_size(1024u64) == "1,0 КБ"
+    assert format_size(1536u64) == "1,5 КБ"
+    assert format_size(1048576u64) == "1,0 МБ"
+    assert format_size(5u64 * 1024u64 * 1024u64 * 1024u64) == "5,0 ГБ"
+}
+
+test "format_count inserts thousands separators" {
+    assert format_count(0u64) == "0"
+    assert format_count(999u64) == "999"
+    assert format_count(1000u64) == "1 000"
+    assert format_count(1234567u64) == "1 234 567"
+}
+
+test "format_percent is stable at edges" {
+    assert format_percent(0u64, 0u64) == "0,0%"
+    assert format_percent(1u64, 3u64) == "33,3%"
+    assert format_percent(1u64, 200u64) == "0,5%"
+    assert format_percent(100u64, 100u64) == "100,0%"
+    assert format_percent(150u64, 100u64) == "100,0%"
+}
+
+test "category_of recognizes extensions case-insensitively" {
+    assert category_of("movie.MKV") == CAT_VIDEO
+    assert category_of("photo.jpeg") == CAT_IMAGE
+    assert category_of("song.Flac") == CAT_AUDIO
+    assert category_of("archive.7z") == CAT_ARCHIVE
+    assert category_of("report.pdf") == CAT_DOC
+    assert category_of("main.blood") == CAT_CODE
+    assert category_of("setup.exe") == CAT_PROGRAM
+    assert category_of("README") == CAT_OTHER
+    assert category_of(".gitignore") == CAT_OTHER
+    assert category_of("trailing.") == CAT_OTHER
+    assert category_name(CAT_VIDEO) == "Видео"
+}
+
+test "normalize_root handles slashes, trailing slashes and drive roots" {
+    assert normalize_root("  C:/Users/Test/  ") == "C:\\Users\\Test"
+    assert normalize_root("C:") == "C:\\"
+    assert normalize_root("C:\\") == "C:\\"
+    assert normalize_root("\"D:\\Games\\\"") == "D:\\Games"
+    assert normalize_root("   ") == ""
+}
+
+test "path helpers join, split and parent" {
+    assert join_path("C:\\", "Windows") == "C:\\Windows"
+    assert join_path("C:\\Users", "romik") == "C:\\Users\\romik"
+    assert path_file_name("C:\\Users\\romik\\file.txt") == "file.txt"
+    assert path_file_name("C:\\") == "C:\\"
+    assert path_parent("C:\\Users\\me") == .Some("C:\\Users")
+    assert path_parent("C:\\Users") == .Some("C:\\")
+    assert path_parent("C:\\") == .None
+}
+
+test "json_escape escapes quotes, backslashes and control bytes" {
+    assert json_escape("a\\b\"c") == "a\\\\b\\\"c"
+    assert json_escape("line\nnext") == "line\\nnext"
+}

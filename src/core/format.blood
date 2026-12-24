@@ -1,0 +1,199 @@
+namespace diskanalyzer
+
+pub const CAT_COUNT: u64 = 8u64
+pub const CAT_VIDEO: u8 = 0u8
+pub const CAT_IMAGE: u8 = 1u8
+pub const CAT_AUDIO: u8 = 2u8
+pub const CAT_ARCHIVE: u8 = 3u8
+pub const CAT_DOC: u8 = 4u8
+pub const CAT_CODE: u8 = 5u8
+pub const CAT_PROGRAM: u8 = 6u8
+pub const CAT_OTHER: u8 = 7u8
+
+@inline
+pub fn ascii_lower(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+}
+
+priv fn ext_is_from(name: str, start: u64, word: str) -> bool {
+    let n: u64 = name.len()
+    if n - start != word.len() { return false }
+    let i: u64 = 0u64
+    while i < word.len() {
+        if ascii_lower(name.byte(start + i)) != ascii_lower(word.byte(i)) { return false }
+        i += 1u64
+    }
+    true
+}
+
+priv fn ext_any(name: str, start: u64, words: [str]) -> bool {
+    for w in words {
+        if ext_is_from(name, start, w) { return true }
+    }
+    false
+}
+
+pub fn category_of(name: str) -> u8 {
+    let n: u64 = name.len()
+    if n == 0u64 { return CAT_OTHER }
+    let dot: u64 = n
+    let i: u64 = 0u64
+    while i < n {
+        let pos: u64 = n - 1u64 - i
+        if name.byte(pos) == 46u8 { dot = pos; break }
+        i += 1u64
+    }
+    if dot == n || dot == 0u64 || dot + 1u64 >= n { return CAT_OTHER }
+    let start: u64 = dot + 1u64
+    let video: [str; 15] = ["mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "m4v", "mpg", "mpeg", "ts", "m2ts", "3gp", "vob", "ogv"]
+    if ext_any(name, start, video) { return CAT_VIDEO }
+    let image: [str; 15] = ["jpg", "jpeg", "png", "gif", "bmp", "webp", "svg", "ico", "tif", "tiff", "heic", "raw", "psd", "xcf", "avif"]
+    if ext_any(name, start, image) { return CAT_IMAGE }
+    let audio: [str; 12] = ["mp3", "wav", "flac", "aac", "ogg", "m4a", "wma", "opus", "mid", "midi", "aiff", "amr"]
+    if ext_any(name, start, audio) { return CAT_AUDIO }
+    let archive: [str; 17] = ["zip", "rar", "7z", "tar", "gz", "gzip", "bz2", "xz", "iso", "cab", "zst", "lz4", "tgz", "img", "vhd", "vhdx", "wim"]
+    if ext_any(name, start, archive) { return CAT_ARCHIVE }
+    let doc: [str; 18] = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "rtf", "odt", "ods", "odp", "csv", "md", "epub", "djvu", "fb2", "log"]
+    if ext_any(name, start, doc) { return CAT_DOC }
+    let code: [str; 28] = ["blood", "rs", "c", "h", "cpp", "hpp", "py", "js", "ts", "tsx", "jsx", "java", "kt", "go", "html", "css", "json", "xml", "yaml", "yml", "toml", "sh", "ps1", "bat", "sql", "cs", "rb", "swift"]
+    if ext_any(name, start, code) { return CAT_CODE }
+    let program: [str; 14] = ["exe", "dll", "sys", "msi", "msp", "com", "scr", "ocx", "so", "dylib", "lib", "obj", "pdb", "bin"]
+    if ext_any(name, start, program) { return CAT_PROGRAM }
+    CAT_OTHER
+}
+
+pub fn category_name(cat: u8) -> str {
+    match cat {
+        CAT_VIDEO => "Видео",
+        CAT_IMAGE => "Изображения",
+        CAT_AUDIO => "Аудио",
+        CAT_ARCHIVE => "Архивы",
+        CAT_DOC => "Документы",
+        CAT_CODE => "Код",
+        CAT_PROGRAM => "Программы",
+        _ => "Другое",
+    }
+}
+
+pub fn format_size(bytes: u64) -> str {
+    if bytes < 1024u64 { return "${bytes} Б" }
+    let units: [str; 5] = ["КБ", "МБ", "ГБ", "ТБ", "ПБ"]
+    let div: u64 = 1024u64
+    let u: u64 = 0u64
+    while u < 4u64 && bytes / div >= 1024u64 {
+        div *= 1024u64
+        u += 1u64
+    }
+    let q: u64 = bytes / div
+    let r: u64 = bytes % div
+    let tenths: u64 = q * 10u64 + (r * 10u64 + div / 2u64) / div
+    let whole: u64 = tenths / 10u64
+    let frac: u64 = tenths % 10u64
+    if whole >= 1024u64 && u < 4u64 { return format_size(div * 1024u64) }
+    "${whole},${frac} ${units[u]}"
+}
+
+pub fn format_count(n: u64) -> str {
+    let s: str = "${n}"
+    let len: u64 = s.len()
+    let out: str = ""
+    let i: u64 = 0u64
+    while i < len {
+        if i > 0u64 && (len - i) % 3u64 == 0u64 { std.text.push_byte(mut out, 32u8) }
+        std.text.push_byte(mut out, s.byte(i))
+        i += 1u64
+    }
+    out
+}
+
+pub fn format_percent(part: u64, total: u64) -> str {
+    if total == 0u64 { return "0,0%" }
+    let capped: u64 = if part > total { total } else { part }
+    let tenths: u64 = if capped > std.u64.MAX / 1000u64 { 1000u64 } else { (capped * 1000u64 + total / 2u64) / total }
+    let t: u64 = if tenths > 1000u64 { 1000u64 } else { tenths }
+    "${t / 10u64},${t % 10u64}%"
+}
+
+pub fn format_duration(ms: u64) -> str {
+    if ms < 1000u64 { return "${ms} мс" }
+    let tenths: u64 = (ms + 50u64) / 100u64
+    "${tenths / 10u64},${tenths % 10u64} с"
+}
+
+pub fn join_path(parent: str, child: str) -> str {
+    if parent.len() == 0u64 { return child.clone() }
+    if parent.byte(parent.len() - 1u64) == 92u8 { return "${parent}${child}" }
+    "${parent}\\${child}"
+}
+
+pub fn path_file_name(path: str) -> str {
+    let n: u64 = path.len()
+    let cut: u64 = 0u64
+    let has: bool = false
+    let i: u64 = 0u64
+    while i < n {
+        let pos: u64 = n - 1u64 - i
+        if path.byte(pos) == 92u8 || path.byte(pos) == 47u8 { cut = pos + 1u64; has = true; break }
+        i += 1u64
+    }
+    if !has { return path.trim().clone() }
+    if cut >= n { return path.trim().clone() }
+    path[cut..n].clone()
+}
+
+pub fn normalize_root(input: str) -> str {
+    let t: str = input.trim()
+    let q: str = t.replace("\"", "")
+    let r: str = q.replace("/", "\\")
+    let n: u64 = r.len()
+    if n == 0u64 { return "" }
+    let mut_end: u64 = n
+    while mut_end > 0u64 && r.byte(mut_end - 1u64) == 92u8 {
+        if mut_end == 3u64 && r.byte(1u64) == 58u8 { break }
+        if mut_end == 2u64 && r.byte(1u64) == 58u8 { break }
+        mut_end -= 1u64
+    }
+    if mut_end == 0u64 { return "" }
+    let out: str = r[0u64..mut_end].clone()
+    if out.len() == 2u64 && out.byte(1u64) == 58u8 { return "${out}\\" }
+    out
+}
+
+pub fn path_parent(path: str) -> Option<str> {
+    let p: str = normalize_root(path)
+    let n: u64 = p.len()
+    if n <= 3u64 && n >= 2u64 && p.byte(1u64) == 58u8 { return .None }
+    if n == 0u64 || p.byte(0u64) != 92u8 && (n < 2u64 || p.byte(1u64) != 58u8) { return .None }
+    let cut: u64 = 0u64
+    let i: u64 = 0u64
+    while i < n {
+        let pos: u64 = n - 1u64 - i
+        if pos < 2u64 { break }
+        if p.byte(pos) == 92u8 {
+            cut = pos
+            break
+        }
+        i += 1u64
+    }
+    if cut < 2u64 { return .None }
+    if cut == 2u64 && p.byte(1u64) == 58u8 { return .Some(p[0u64..3u64].clone()) }
+    if cut == 0u64 { return .None }
+    .Some(p[0u64..cut].clone())
+}
+
+pub fn json_escape(s: str) -> str {
+    let out: str = ""
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b: u8 = s.byte(i)
+        if b == 92u8 { std.text.push(mut out, "\\\\") }
+        else if b == 34u8 { std.text.push(mut out, "\\\"") }
+        else if b == 10u8 { std.text.push(mut out, "\\n") }
+        else if b == 13u8 { std.text.push(mut out, "\\r") }
+        else if b == 9u8 { std.text.push(mut out, "\\t") }
+        else if b < 32u8 { std.text.push(mut out, " ") }
+        else { std.text.push_byte(mut out, b) }
+        i += 1u64
+    }
+    out
+}

@@ -1,0 +1,112 @@
+namespace diskanalyzer
+
+@derive(Copy)
+pub struct TMapRect {
+    pub id: u32
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+}
+
+priv fn worst(sum: f64, min_a: f64, max_a: f64, side: f64) -> f64 {
+    if sum <= 0.0 || side <= 0.0 || min_a <= 0.0 { return 1.0e30 }
+    let s2: f64 = sum * sum
+    let side2: f64 = side * side
+    let w1: f64 = side2 * max_a / s2
+    let w2: f64 = s2 / (side2 * min_a)
+    if w1 > w2 { w1 } else { w2 }
+}
+
+priv fn push_rect(mut rects: Vec<TMapRect>, id: u64, x: f64, y: f64, w: f64, h: f64, gap: f64) {
+    let gx: f64 = if w > gap * 2.0 { x + gap } else { x }
+    let gy: f64 = if h > gap * 2.0 { y + gap } else { y }
+    let gw: f64 = if w > gap * 2.0 { w - gap * 2.0 } else { w }
+    let gh: f64 = if h > gap * 2.0 { h - gap * 2.0 } else { h }
+    if gw <= 0.0 || gh <= 0.0 { return }
+    rects.push(TMapRect { id: id.to_u32(), x: gx.to_f32(), y: gy.to_f32(), w: gw.to_f32(), h: gh.to_f32() })
+}
+
+/// Squarified treemap. Weights must be sorted descending; item id is its index.
+pub fn layout_weights(weights: [u64], width: f32, height: f32, gap: f32) -> Vec<TMapRect> {
+    let rects: Vec<TMapRect> = []
+    if width <= 0.0 || height <= 0.0 || weights.len() == 0u64 { return rects }
+    let total: u64 = 0u64
+    for w in weights { total += w }
+    if total == 0u64 { return rects }
+    let areas: Vec<f64> = Vec.with_capacity<f64>(weights.len())
+    let scale: f64 = width.to_f64() * height.to_f64() / total.to_f64()
+    for w in weights {
+        let a: f64 = w.to_f64() * scale
+        if a > 0.0 { areas.push(a) }
+    }
+    let n: u64 = areas.len()
+    if n == 0u64 { return rects }
+    let mut_rx: f64 = 0.0
+    let mut_ry: f64 = 0.0
+    let mut_rw: f64 = width.to_f64()
+    let mut_rh: f64 = height.to_f64()
+    let gap64: f64 = gap.to_f64()
+    let pos: u64 = 0u64
+    while pos < n {
+        let side: f64 = if mut_rw < mut_rh { mut_rw } else { mut_rh }
+        let row_start: u64 = pos
+        let row_sum: f64 = 0.0
+        let row_min: f64 = 0.0
+        let row_max: f64 = 0.0
+        let best: f64 = 0.0
+        let has: bool = false
+        while pos < n {
+            let a: f64 = areas[pos]
+            let ns: f64 = row_sum + a
+            let nmin: f64 = if !has || a < row_min { a } else { row_min }
+            let nmax: f64 = if !has || a > row_max { a } else { row_max }
+            let wv: f64 = worst(ns, nmin, nmax, side)
+            if has && wv > best { break }
+            best = wv
+            row_sum = ns
+            row_min = nmin
+            row_max = nmax
+            has = true
+            pos += 1u64
+        }
+        if !has { break }
+        if mut_rw >= mut_rh {
+            let col_w: f64 = if mut_rh > 0.0 { row_sum / mut_rh } else { 0.0 }
+            if col_w <= 0.0 { break }
+            let yy: f64 = mut_ry
+            for i in row_start..pos {
+                let hh: f64 = areas[i] / col_w
+                push_rect(mut rects, i, mut_rx, yy, col_w, hh, gap64)
+                yy += hh
+            }
+            mut_rx += col_w
+            mut_rw -= col_w
+        } else {
+            let row_h: f64 = if mut_rw > 0.0 { row_sum / mut_rw } else { 0.0 }
+            if row_h <= 0.0 { break }
+            let xx: f64 = mut_rx
+            for i in row_start..pos {
+                let ww: f64 = areas[i] / row_h
+                push_rect(mut rects, i, xx, mut_ry, ww, row_h, gap64)
+                xx += ww
+            }
+            mut_ry += row_h
+            mut_rh -= row_h
+        }
+        if mut_rw < 0.0 { mut_rw = 0.0 }
+        if mut_rh < 0.0 { mut_rh = 0.0 }
+    }
+    rects
+}
+
+pub fn hit_rect(rects: [TMapRect], x: f32, y: f32) -> Option<u32> {
+    let n: u64 = rects.len()
+    let i: u64 = 0u64
+    while i < n {
+        let r: TMapRect = rects[n - 1u64 - i]
+        if x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h { return .Some(r.id) }
+        i += 1u64
+    }
+    .None
+}

@@ -1,0 +1,295 @@
+namespace diskanalyzer
+
+pub const NONE: u32 = 0xFFFF_FFFFu32
+pub const KIND_FILE: u32 = 0u32
+pub const KIND_DIR: u32 = 1u32
+pub const FLAG_HIDDEN: u32 = 0x10u32
+pub const FLAG_SYSTEM: u32 = 0x20u32
+pub const FLAG_COMPRESSED: u32 = 0x40u32
+pub const FLAG_SPARSE: u32 = 0x80u32
+pub const FLAG_CLOUD: u32 = 0x100u32
+pub const FLAG_HARDLINK: u32 = 0x200u32
+pub const FLAG_REPARSE: u32 = 0x400u32
+pub const FLAG_ERROR: u32 = 0x800u32
+
+@derive(Copy)
+pub struct Node {
+    pub parent: u32 = NONE
+    pub first_child: u32 = NONE
+    pub next_sibling: u32 = NONE
+    pub name_off: u32 = 0u32
+    pub name_len: u32 = 0u32
+    pub logical_own: u64 = 0u64
+    pub allocated_own: u64 = 0u64
+    pub logical_total: u64 = 0u64
+    pub allocated_total: u64 = 0u64
+    pub files_total: u64 = 0u64
+    pub dirs_total: u64 = 0u64
+    pub mtime: i64 = 0i64
+    pub flags: u32 = KIND_DIR
+    pub child_count: u32 = 0u32
+}
+
+pub struct ScanError {
+    pub code: u32
+    pub path: str
+    pub kind: u8
+}
+
+pub struct ScanTree {
+    pub root: u32 = 0u32
+    pub root_path: str = ""
+    pub nodes: Vec<Node>
+    pub names: std.bytes.Bytes
+    pub errors: Vec<ScanError>
+}
+
+pub fn is_dir_node(n: Node) -> bool { (n.flags & 1u32) != 0u32 }
+pub fn is_reparse_node(n: Node) -> bool { (n.flags & FLAG_REPARSE) != 0u32 }
+
+pub fn ScanTree.new(root_path: str, root_name: str) -> ScanTree {
+    let names: std.bytes.Bytes = std.bytes.Bytes.with_capacity(4096u64)
+    let nodes: Vec<Node> = Vec.with_capacity<Node>(64u64)
+    let errors: Vec<ScanError> = []
+    let t = ScanTree { root: 0u32, root_path: root_path.clone(), nodes, names, errors }
+    let _ = name_len_of(root_name)
+    t
+}
+
+priv fn name_len_of(s: str) -> u32 { s.len().to_u32() }
+
+/// Creates a root tree with the root node already present.
+pub fn tree_new(root_path: str, root_name: str) -> ScanTree {
+    let names: std.bytes.Bytes = std.bytes.Bytes.with_capacity(4096u64)
+    let nodes: Vec<Node> = Vec.with_capacity<Node>(64u64)
+    let errors: Vec<ScanError> = []
+    let mut_t = ScanTree { root: 0u32, root_path: root_path.clone(), nodes, names, errors }
+    let off: u32 = mut_t.names.len().to_u32()
+    mut_t.names.push_str(root_name)
+    mut_t.nodes.push(Node {
+        parent: NONE, name_off: off, name_len: root_name.len().to_u32(), flags: KIND_DIR,
+    })
+    mut_t
+}
+
+pub fn ScanTree.name(t: ScanTree, id: u32) -> str {
+    let n: Node = t.nodes[id]
+    std.text.from_utf8_lossy(t.names.view_range(n.name_off.to_u64(), n.name_off.to_u64() + n.name_len.to_u64()))
+}
+
+pub fn ScanTree.push_name(mut t: ScanTree, name: str) -> (u32, u32) {
+    let off: u32 = t.names.len().to_u32()
+    t.names.push_str(name)
+    (off, name.len().to_u32())
+}
+
+pub fn ScanTree.add_file(mut t: ScanTree, parent: u32, name: str, logical: u64, allocated: u64, mtime: i64, extra_flags: u32) -> u32 {
+    let off: u32 = t.names.len().to_u32()
+    t.names.push_str(name)
+    let len: u32 = name.len().to_u32()
+    let id: u32 = t.nodes.len().to_u32()
+    let fl: u32 = (extra_flags & 0xFFFF_FFFEu32) | KIND_FILE
+    t.nodes.push(Node {
+        parent, name_off: off, name_len: len, logical_own: logical, allocated_own: allocated,
+        logical_total: logical, allocated_total: allocated, files_total: 1u64, dirs_total: 0u64,
+        mtime, flags: fl,
+    })
+    if parent != NONE {
+        let first: u32 = t.nodes[parent].first_child
+        t.nodes[id].next_sibling = first
+        t.nodes[parent].first_child = id
+        t.nodes[parent].child_count += 1u32
+        let cur: u32 = parent
+        while cur != NONE {
+            t.nodes[cur].logical_total += logical
+            t.nodes[cur].allocated_total += allocated
+            t.nodes[cur].files_total += 1u64
+            cur = t.nodes[cur].parent
+        }
+    }
+    id
+}
+
+pub fn ScanTree.add_dir(mut t: ScanTree, parent: u32, name: str, mtime: i64, extra_flags: u32) -> u32 {
+    let off: u32 = t.names.len().to_u32()
+    t.names.push_str(name)
+    let len: u32 = name.len().to_u32()
+    let id: u32 = t.nodes.len().to_u32()
+    let fl: u32 = (extra_flags & 0xFFFF_FFFEu32) | KIND_DIR
+    t.nodes.push(Node { parent, name_off: off, name_len: len, mtime, flags: fl })
+    if parent != NONE {
+        let first: u32 = t.nodes[parent].first_child
+        t.nodes[id].next_sibling = first
+        t.nodes[parent].first_child = id
+        t.nodes[parent].child_count += 1u32
+        let cur: u32 = parent
+        while cur != NONE {
+            t.nodes[cur].dirs_total += 1u64
+            cur = t.nodes[cur].parent
+        }
+    }
+    id
+}
+
+pub fn ScanTree.add_error(mut t: ScanTree, code: u32, path: str, kind: u8) {
+    t.errors.push(ScanError { code, path: path.clone(), kind })
+}
+
+pub fn ScanTree.set_flag(mut t: ScanTree, id: u32, flag: u32) {
+    if id != NONE { t.nodes[id].flags |= flag }
+}
+
+pub fn ScanTree.path_of(t: ScanTree, id: u32) -> str {
+    if id == t.root || id == NONE { return t.root_path.clone() }
+    let segs: Vec<str> = Vec.with_capacity<str>(16u64)
+    let cur: u32 = id
+    let mut_cur: u32 = cur
+    while mut_cur != t.root && mut_cur != NONE {
+        segs.push(t.name(mut_cur))
+        mut_cur = t.nodes[mut_cur].parent
+    }
+    let res: str = t.root_path.clone()
+    let i: u64 = 0u64
+    while i < segs.len() {
+        let seg: str = segs[segs.len() - 1u64 - i]
+        if res.len() == 0u64 || res.byte(res.len() - 1u64) == 92u8 {
+            std.text.push(mut res, seg)
+        } else {
+            std.text.push(mut res, "\\")
+            std.text.push(mut res, seg)
+        }
+        i += 1u64
+    }
+    res
+}
+
+pub fn ScanTree.children(t: ScanTree, parent: u32) -> Vec<u32> {
+    let out: Vec<u32> = Vec.with_capacity<u32>(t.nodes[parent].child_count.to_u64())
+    let mut_ch: u32 = t.nodes[parent].first_child
+    while mut_ch != NONE {
+        out.push(mut_ch)
+        mut_ch = t.nodes[mut_ch].next_sibling
+    }
+    out
+}
+
+pub fn cmp_names_ci(a: str, b: str) -> std.Ordering {
+    let n: u64 = if a.len() < b.len() { a.len() } else { b.len() }
+    let i: u64 = 0u64
+    while i < n {
+        let ca: u8 = ascii_lower(a.byte(i))
+        let cb: u8 = ascii_lower(b.byte(i))
+        if ca != cb { return if ca < cb { .Less } else { .Greater } }
+        i += 1u64
+    }
+    if a.len() == b.len() { return .Equal }
+    if a.len() < b.len() { .Less } else { .Greater }
+}
+
+pub fn ScanTree.sorted_children(t: ScanTree, parent: u32, allocated: bool, by_name: bool) -> Vec<u32> {
+    let ids: Vec<u32> = t.children(parent)
+    ids.sort_by(|a: u32, b: u32| -> std.Ordering {
+        if by_name { return cmp_names_ci(t.name(a), t.name(b)) }
+        let va: u64 = metric_total(t.nodes[a], allocated)
+        let vb: u64 = metric_total(t.nodes[b], allocated)
+        if va > vb { return .Less }
+        if va < vb { return .Greater }
+        cmp_names_ci(t.name(a), t.name(b))
+    })
+    ids
+}
+
+pub fn metric_total(n: Node, allocated: bool) -> u64 {
+    if allocated { n.allocated_total } else { n.logical_total }
+}
+
+pub fn metric_own(n: Node, allocated: bool) -> u64 {
+    if allocated { n.allocated_total } else { n.logical_total }
+}
+
+pub fn ScanTree.category_totals(t: ScanTree, start: u32, allocated: bool) -> [u64; 8] {
+    let out: [u64; 8] = [0u64; 8]
+    let stack: Vec<u32> = Vec.with_capacity<u32>(64u64)
+    stack.push(start)
+    let idx: u64 = 0u64
+    while idx < stack.len() {
+        let cur: u32 = stack[idx]
+        idx += 1u64
+        let mut_ch: u32 = t.nodes[cur].first_child
+        while mut_ch != NONE {
+            let n: Node = t.nodes[mut_ch]
+            if is_dir_node(n) {
+                if !is_reparse_node(n) { stack.push(mut_ch) }
+            } else {
+                let c: u8 = category_of(t.name(mut_ch))
+                out[c] += metric_total(n, allocated)
+            }
+            mut_ch = n.next_sibling
+        }
+    }
+    out
+}
+
+// --- hardlink identity set (open addressing, 128-bit file ids) ---
+
+pub struct IdSet {
+    pub lo: Vec<u64>
+    pub hi: Vec<u64>
+    pub used: Vec<bool>
+    pub len: u64
+}
+
+pub fn IdSet.new() -> IdSet {
+    IdSet { lo: [], hi: [], used: [], len: 0u64 }
+}
+
+@overflow(wrap)
+fn mix64(x: u64) -> u64 {
+    let v: u64 = x
+    v = (v ^ (v >> 30u64)) * 0xBF58_476D_1CE4_E5B9u64
+    v = (v ^ (v >> 27u64)) * 0x94D0_49BB_1331_11EBu64
+    v ^ (v >> 31u64)
+}
+
+@overflow(wrap)
+fn id_hash(lo: u64, hi: u64) -> u64 {
+    mix64(lo ^ mix64(hi + 0x9E37_79B9_7F4A_7C15u64))
+}
+
+fn idset_grow(mut s: IdSet) {
+    let new_cap: u64 = if s.used.len() == 0u64 { 64u64 } else { s.used.len() * 2u64 }
+    let nl: Vec<u64> = Vec.filled<u64>(new_cap, 0u64)
+    let nh: Vec<u64> = Vec.filled<u64>(new_cap, 0u64)
+    let nu: Vec<bool> = Vec.filled<bool>(new_cap, false)
+    let mask: u64 = new_cap - 1u64
+    for i in 0..s.used.len() {
+        if !s.used[i] { continue }
+        let kl: u64 = s.lo[i]
+        let kh: u64 = s.hi[i]
+        let slot: u64 = id_hash(kl, kh) & mask
+        let mut_slot: u64 = slot
+        while nu[mut_slot] { mut_slot = (mut_slot + 1u64) & mask }
+        nu[mut_slot] = true
+        nl[mut_slot] = kl
+        nh[mut_slot] = kh
+    }
+    s.lo = nl
+    s.hi = nh
+    s.used = nu
+}
+
+/// Returns true for the first occurrence of an id, false for a duplicate.
+pub fn IdSet.insert(mut s: IdSet, lo: u64, hi: u64) -> bool {
+    if s.used.len() == 0u64 || (s.len + 1u64) * 10u64 >= s.used.len() * 7u64 { idset_grow(mut s) }
+    let mask: u64 = s.used.len() - 1u64
+    let mut_slot: u64 = id_hash(lo, hi) & mask
+    while s.used[mut_slot] {
+        if s.lo[mut_slot] == lo && s.hi[mut_slot] == hi { return false }
+        mut_slot = (mut_slot + 1u64) & mask
+    }
+    s.used[mut_slot] = true
+    s.lo[mut_slot] = lo
+    s.hi[mut_slot] = hi
+    s.len += 1u64
+    true
+}

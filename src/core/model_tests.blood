@@ -1,0 +1,88 @@
+namespace diskanalyzer
+
+fn sample_tree() -> ScanTree {
+    let t = tree_new("C:\\data", "data")
+    let a = t.add_dir(0u32, "a", 10i64, 0u32)
+    let b = t.add_dir(0u32, "b", 20i64, 0u32)
+    let _ = t.add_file(0u32, "root.txt", 100u64, 4096u64, 30i64, 0u32)
+    let _ = t.add_file(a, "x.bin", 200u64, 4096u64, 40i64, 0u32)
+    let _ = t.add_file(b, "y.mkv", 300u64, 8192u64, 50i64, 0u32)
+    let _ = b
+    t
+}
+
+test "tree totals propagate to every ancestor" {
+    let t = sample_tree()
+    let r: Node = t.nodes[0]
+    assert r.logical_total == 600u64
+    assert r.allocated_total == 4096u64 + 4096u64 + 8192u64
+    assert r.files_total == 3u64
+    assert r.dirs_total == 2u64
+    let a: Node = t.nodes[1]
+    assert a.logical_total == 200u64 && a.allocated_total == 4096u64
+    assert a.files_total == 1u64 && a.dirs_total == 0u64 && a.child_count == 1u32
+    let b: Node = t.nodes[2]
+    assert b.logical_total == 300u64 && b.allocated_total == 8192u64
+    assert b.files_total == 1u64 && b.child_count == 1u32
+}
+
+test "sorted_children orders by metric and name" {
+    let t = sample_tree()
+    let by_alloc = t.sorted_children(0u32, true, false)
+    assert by_alloc.len() == 3u64
+    assert t.name(by_alloc[0]) == "b"
+    assert t.name(by_alloc[1]) == "a" || t.name(by_alloc[1]) == "root.txt"
+    let by_size = t.sorted_children(0u32, false, false)
+    assert t.name(by_size[0]) == "b" && t.name(by_size[1]) == "a" && t.name(by_size[2]) == "root.txt"
+    let by_name = t.sorted_children(0u32, true, true)
+    assert t.name(by_name[0]) == "a" && t.name(by_name[1]) == "b" && t.name(by_name[2]) == "root.txt"
+}
+
+test "path_of rebuilds nested paths and root paths" {
+    let t = sample_tree()
+    let a = t.children(0u32)
+    let root_txt: u32 = 3u32
+    assert t.path_of(0u32) == "C:\\data"
+    assert t.path_of(root_txt) == "C:\\data\\root.txt"
+    let dir_a: u32 = 1u32
+    let kids = t.children(dir_a)
+    assert kids.len() == 1u64
+    assert t.path_of(kids[0]) == "C:\\data\\a\\x.bin"
+    let drive = tree_new("C:\\", "C:\\")
+    let w = drive.add_dir(0u32, "Windows", 0i64, 0u32)
+    assert drive.path_of(w) == "C:\\Windows"
+}
+
+test "duplicate hardlink adds no allocated bytes but keeps logical size" {
+    let t = tree_new("C:\\", "C:\\")
+    let d1 = t.add_dir(0u32, "one", 0i64, 0u32)
+    let d2 = t.add_dir(0u32, "two", 0i64, 0u32)
+    let _ = t.add_file(d1, "big.bin", 1000u64, 1000u64, 0i64, 0u32)
+    let _ = t.add_file(d2, "big-link.bin", 1000u64, 0u64, 0i64, FLAG_HARDLINK)
+    assert t.nodes[0].logical_total == 2000u64
+    assert t.nodes[0].allocated_total == 1000u64
+    assert t.nodes[0].files_total == 2u64
+}
+
+test "category_totals walks the subtree and skips reparse directories" {
+    let t = sample_tree()
+    let c = t.category_totals(0u32, true)
+    assert c[CAT_VIDEO] == 8192u64
+    assert c[CAT_DOC] == 4096u64
+    assert c[CAT_PROGRAM] == 4096u64
+    assert c[CAT_OTHER] == 0u64
+    let rp = t.add_dir(0u32, "junction", 0i64, FLAG_REPARSE)
+    let _ = rp
+    let c2 = t.category_totals(0u32, true)
+    assert c2[CAT_VIDEO] == 8192u64
+}
+
+test "IdSet detects duplicates and survives growth" {
+    let s = IdSet.new()
+    assert s.insert(1u64, 2u64)
+    assert !s.insert(1u64, 2u64)
+    assert s.insert(2u64, 1u64)
+    for i in 0..300u64 { assert s.insert(i + 100u64, i + 7u64) }
+    assert !s.insert(250u64, 157u64)
+    assert s.len == 302u64
+}
