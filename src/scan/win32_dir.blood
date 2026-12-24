@@ -1,0 +1,178 @@
+namespace diskanalyzer
+
+@repr(C)
+pub struct WidePath { units: [u16; 4096] }
+
+@repr(C)
+pub struct DirBuf { bytes: [u8; 65536] }
+
+@repr(C)
+pub struct FullPathBuf { units: [u16; 4096] }
+
+pub extern service Kernel32 {
+    fn CreateFileW(path: WidePath, access: u32, share: u32, sec: u64, disp: u32, flags: u32, tmpl: u64) -> u64 = "CreateFileW"
+    fn GetFileInformationByHandleEx(h: u64, cls: u32, mut buf: DirBuf, cb: u32) -> i32 = "GetFileInformationByHandleEx"
+    fn CloseHandle(h: u64) -> i32 = "CloseHandle"
+    fn GetLastError() -> u32 = "GetLastError"
+    fn GetLogicalDrives() -> u32 = "GetLogicalDrives"
+    fn CreateHardLinkW(link: WidePath, existing: WidePath, sec: u64) -> i32 = "CreateHardLinkW"
+    fn GetFullPathNameW(file: WidePath, len: u32, mut buf: FullPathBuf, part: u64) -> u32 = "GetFullPathNameW"
+}
+
+/// Makes a path absolute (relative paths resolve against the current directory).
+pub fn full_path(path: str) -> str needs { Kernel32 } {
+    let Option.Some(w) = wide_from_str(path) else { return path.clone() }
+    let buf = FullPathBuf { units: [0u16; 4096] }
+    let n: u32 = Kernel32.GetFullPathNameW(w, 4096u32, mut buf, 0u64)
+    if n == 0u32 || n >= 4096u32 { return path.clone() }
+    let count: u64 = n.to_u64()
+    let units: Vec<u16> = Vec.with_capacity<u16>(count)
+    let i: u64 = 0u64
+    while i < count { units.push(buf.units[i]); i += 1u64 }
+    let s: str = std.utf16.utf16_to_utf8_lossy(units.view_of())
+    if s.len() >= 4u64 && s.byte(0u64) == 92u8 && s.byte(1u64) == 92u8 && s.byte(2u64) == 63u8 && s.byte(3u64) == 92u8 {
+        return s[4u64..s.len()].clone()
+    }
+    s
+}
+
+pub fn create_hardlink(link_path: str, existing_path: str) -> bool needs { Kernel32 } {
+    let Option.Some(a) = wide_from_str(extended_path(link_path)) else { return false }
+    let Option.Some(b) = wide_from_str(extended_path(existing_path)) else { return false }
+    Kernel32.CreateHardLinkW(a, b, 0u64) != 0i32
+}
+
+pub fn wide_from_str(s: str) -> Option<WidePath> {
+    if s.len() == 0u64 { return .None }
+    let units = std.utf16.utf8_to_utf16(s)
+    if units.len() >= 4096u64 { return .None }
+    let w = WidePath { units: [0u16; 4096] }
+    let i: u64 = 0u64
+    while i < units.len() {
+        w.units[i] = units[i]
+        i += 1u64
+    }
+    w.units[units.len()] = 0u16
+    .Some(w)
+}
+
+priv fn extended_path(path: str) -> str {
+    if path.starts_with("\\\\?\\") { return path.clone() }
+    if path.starts_with("\\\\") { return "\\\\?\\UNC\\${path[2u64..path.len()]}" }
+    "\\\\?\\${path}"
+}
+
+pub fn open_dir(path: str) -> Result<u64, u32> needs { Kernel32 } {
+    let Option.Some(w) = wide_from_str(extended_path(path)) else { return .Err(123u32) }
+    let h: u64 = Kernel32.CreateFileW(w, 0x0010_0001u32, 7u32, 0u64, 3u32, 0x0220_0000u32, 0u64)
+    if h == 0u64 || h == 0xFFFF_FFFF_FFFF_FFFFu64 { return .Err(Kernel32.GetLastError()) }
+    .Ok(h)
+}
+
+pub fn close_dir(handle: u64) needs { Kernel32 } {
+    let _ = Kernel32.CloseHandle(handle)
+}
+
+pub struct RawEntry {
+    pub name: str
+    pub is_dir: bool
+    pub logical: u64
+    pub allocated: u64
+    pub mtime: i64
+    pub attrs: u32
+    pub reparse_tag: u32
+    pub id_lo: u64
+    pub id_hi: u64
+    pub reparse: bool
+    pub cloud: bool
+}
+
+pub struct DirBatch {
+    pub entries: Vec<RawEntry>
+    pub done: bool
+    pub err: u32
+}
+
+@inline
+priv fn rd_u16(b: [u8], p: u64) -> u16 {
+    b[p].to_u16() | (b[p + 1u64].to_u16() << 8u16)
+}
+
+@inline
+priv fn rd_u32(b: [u8], p: u64) -> u32 {
+    b[p].to_u32() | (b[p + 1u64].to_u32() << 8u32) | (b[p + 2u64].to_u32() << 16u32) | (b[p + 3u64].to_u32() << 24u32)
+}
+
+@inline
+priv fn rd_u64(b: [u8], p: u64) -> u64 {
+    rd_u32(b, p).to_u64() | (rd_u32(b, p + 4u64).to_u64() << 32u64)
+}
+
+pub fn is_cloud_tag(tag: u32) -> bool {
+    (tag & 0xFFFF_0FFFu32) == 0x9000_001Au32
+}
+
+pub fn parse_entries(bytes: [u8], limit: u64) -> DirBatch {
+    let entries: Vec<RawEntry> = Vec.with_capacity<RawEntry>(128u64)
+    let pos: u64 = 0u64
+    while pos + 88u64 <= limit {
+        let next: u64 = rd_u32(bytes, pos).to_u64()
+        let name_bytes: u64 = rd_u32(bytes, pos + 60u64).to_u64()
+        if name_bytes % 2u64 != 0u64 || pos + 88u64 + name_bytes > limit {
+            return DirBatch { entries, done: true, err: 1359u32 }
+        }
+        let units: u64 = name_bytes / 2u64
+        let name_u16: Vec<u16> = Vec.with_capacity<u16>(units)
+        let i: u64 = 0u64
+        while i < units {
+            name_u16.push(rd_u16(bytes, pos + 88u64 + i * 2u64))
+            i += 1u64
+        }
+        let name: str = std.utf16.utf16_to_utf8_lossy(name_u16.view_of())
+        if name != "." && name != ".." {
+            let attrs: u32 = rd_u32(bytes, pos + 56u64)
+            let tag: u32 = rd_u32(bytes, pos + 68u64)
+            let eof: i64 = rd_u64(bytes, pos + 40u64).to_i64()
+            let alloc: i64 = rd_u64(bytes, pos + 48u64).to_i64()
+            let logical: u64 = if eof < 0i64 { 0u64 } else { eof.to_u64() }
+            let allocated: u64 = if alloc < 0i64 { 0u64 } else { alloc.to_u64() }
+            entries.push(RawEntry {
+                name, is_dir: (attrs & 16u32) != 0u32, logical, allocated,
+                mtime: rd_u64(bytes, pos + 24u64).to_i64(), attrs, reparse_tag: tag,
+                id_lo: rd_u64(bytes, pos + 72u64), id_hi: rd_u64(bytes, pos + 80u64),
+                reparse: (attrs & 0x400u32) != 0u32, cloud: is_cloud_tag(tag),
+            })
+        }
+        if next == 0u64 { break }
+        if next < 8u64 || pos + next > limit {
+            return DirBatch { entries, done: true, err: 1359u32 }
+        }
+        pos += next
+    }
+    DirBatch { entries, done: false, err: 0u32 }
+}
+
+pub fn read_dir_batch(handle: u64) -> DirBatch needs { Kernel32 } {
+    let buf = DirBuf { bytes: [0u8; 65536] }
+    let ok: i32 = Kernel32.GetFileInformationByHandleEx(handle, 19u32, mut buf, 65536u32)
+    if ok == 0i32 {
+        let err: u32 = Kernel32.GetLastError()
+        if err == 18u32 { return DirBatch { entries: [], done: true, err: 0u32 } }
+        return DirBatch { entries: [], done: true, err }
+    }
+    parse_entries(buf.bytes, 65536u64)
+}
+
+pub fn logical_drives() -> Vec<str> needs { Kernel32 } {
+    let drives: Vec<str> = []
+    let mask: u32 = Kernel32.GetLogicalDrives()
+    let i: u32 = 0u32
+    while i < 26u32 {
+        if (mask & (1u32 << i)) != 0u32 {
+            let letter: str = std.text.from_scalar(65u32 + i)
+            drives.push("${letter}:\\")
+        }
+        i += 1u32
+    }
+    drives
+}

@@ -1,0 +1,129 @@
+namespace diskanalyzer
+
+priv fn run_job(root: str) -> ScanJob needs { Kernel32 } {
+    let job = scan_start(root, 100u64)
+    if job.phase is .Running {
+        let _ = scan_run_all(mut job, 200u64)
+    }
+    job
+}
+
+priv fn find_child(t: ScanTree, parent: u32, name: str) -> u32 {
+    let ids = t.children(parent)
+    for id in ids {
+        if t.name(id) == name { return id }
+    }
+    NONE
+}
+
+test "scan_job walks nested directories and totals sizes" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv } {
+        let td = std.r#test.TempDir.with_prefix("da_scan")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "sub\\deep"))?
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "empty"))?
+        std.sys.write_text(join_path(root.clone(), "a.txt"), "0123456789")?
+        std.sys.write_text(join_path(root.clone(), "sub\\b.bin"), "x".repeat(1000u64))?
+        std.sys.write_text(join_path(root.clone(), "sub\\deep\\c.mkv"), "y".repeat(5000u64))?
+        let job = run_job(root)
+        assert job.phase is .Done
+        let t: ScanTree = job.tree
+        let r: Node = t.nodes[t.root]
+        assert r.files_total == 3u64
+        assert r.dirs_total == 3u64
+        assert r.logical_total == 6010u64
+        assert r.allocated_total >= 6010u64
+        assert job.batches >= 4u64
+        let sub = find_child(t, 0u32, "sub")
+        assert sub != NONE && is_dir_node(t.nodes[sub])
+        let deep = find_child(t, sub, "deep")
+        assert deep != NONE
+        let mkv = find_child(t, deep, "c.mkv")
+        assert mkv != NONE && t.nodes[mkv].logical_total == 5000u64
+        assert t.path_of(mkv) == join_path(root.clone(), "sub\\deep\\c.mkv")
+        let a = find_child(t, 0u32, "a.txt")
+        assert a != NONE && t.nodes[a].logical_total == 10u64
+        assert t.nodes[a].allocated_total >= 10u64
+        let ids = t.sorted_children(0u32, true, false)
+        assert ids.len() == 3u64
+    }
+}
+
+test "scan_job deduplicates hardlinked files for allocated bytes" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv } {
+        let td = std.r#test.TempDir.with_prefix("da_hard")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "one"))?
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "two"))?
+        let p1: str = join_path(root.clone(), "one\\data.bin")
+        let p2: str = join_path(root.clone(), "two\\link.bin")
+        std.sys.write_text(p1.clone(), "z".repeat(4096u64))?
+        assert create_hardlink(p2.clone(), p1.clone())
+        let job = run_job(root)
+        assert job.phase is .Done
+        let t: ScanTree = job.tree
+        let r: Node = t.nodes[t.root]
+        assert r.files_total == 2u64
+        assert r.logical_total == 8192u64
+        let one = find_child(t, 0u32, "one")
+        let two = find_child(t, 0u32, "two")
+        let f1 = find_child(t, one, "data.bin")
+        let f2 = find_child(t, two, "link.bin")
+        assert f1 != NONE && f2 != NONE
+        let sum_alloc: u64 = t.nodes[f1].allocated_total + t.nodes[f2].allocated_total
+        assert sum_alloc == r.allocated_total
+        let dup_flag: bool = ((t.nodes[f1].flags | t.nodes[f2].flags) & FLAG_HARDLINK) != 0u32
+        assert dup_flag
+        assert (t.nodes[f1].allocated_total == 0u64) || (t.nodes[f2].allocated_total == 0u64)
+    }
+}
+
+test "scan_job reports missing path as failed" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv } {
+        let job = scan_start("Z:\\\\definitely-missing-dir-xyz", 0u64)
+        assert job.phase is .Failed
+        assert job.fail_code != 0u32
+        assert job.fail_msg.len() > 0u64
+        let js = scan_summary_json(job)
+        assert js.contains("\"done\":false")
+    }
+}
+
+test "scan_step yields between batches and cancel marks job cancelled" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv } {
+        let td = std.r#test.TempDir.with_prefix("da_step")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "a\\b"))?
+        std.sys.write_text(join_path(root.clone(), "a\\b\\f.txt"), "hello")?
+        let job = scan_start(root, 0u64)
+        let more = scan_step(mut job, 1u64, 10u64)
+        assert more
+        assert job.phase is .Running
+        scan_cancel(mut job)
+        assert job.phase is .Cancelled
+        assert !job.active
+    }
+}
+
+test "scan_summary_json contains counters and entries" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv } {
+        let td = std.r#test.TempDir.with_prefix("da_json")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.write_text(join_path(root.clone(), "report.pdf"), "pdf")?
+        let job = run_job(root.clone())
+        let js = scan_summary_json(job)
+        assert js.contains("\"done\":true")
+        assert js.contains("\"files\":1")
+        assert js.contains("\"logical\":3")
+        assert js.contains("report.pdf")
+    }
+}

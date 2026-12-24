@@ -1,0 +1,199 @@
+namespace diskanalyzer
+
+pub const TICK_BATCHES: u64 = 6u64
+
+@derive(Copy, Eq)
+pub enum JobPhase { Running, Done, Failed, Cancelled }
+
+pub struct PendingDir {
+    pub node: u32
+    pub path: str
+}
+
+pub struct ScanJob {
+    pub phase: JobPhase = JobPhase.Running
+    pub tree: ScanTree
+    pub queue: Vec<PendingDir>
+    pub qhead: u64 = 0u64
+    pub active: bool = false
+    pub active_handle: u64 = 0u64
+    pub active_node: u32 = 0u32
+    pub active_path: str = ""
+    pub current_path: str = ""
+    pub seen: IdSet
+    pub fail_code: u32 = 0u32
+    pub fail_msg: str = ""
+    pub batches: u64 = 0u64
+    pub started_ns: u64 = 0u64
+    pub finished_ns: u64 = 0u64
+}
+
+pub fn scan_error_text(code: u32) -> str {
+    match code {
+        2u32 => "файл не найден",
+        3u32 => "путь не найден",
+        5u32 => "доступ запрещён",
+        32u32 => "файл занят другим процессом",
+        50u32 => "операция не поддерживается",
+        87u32 => "неверный параметр",
+        123u32 => "неверный путь",
+        1359u32 => "повреждённый ответ файловой системы",
+        _ => "код ${code}",
+    }
+}
+
+priv fn failed_job(msg: str, code: u32, now_ns: u64) -> ScanJob {
+    let tree = tree_new("", "")
+    ScanJob {
+        phase: .Failed, tree, queue: [], seen: IdSet.new(), fail_code: code, fail_msg: msg.clone(),
+        started_ns: now_ns, finished_ns: now_ns,
+    }
+}
+
+pub fn root_display_name(norm: str) -> str {
+    if norm.len() == 3u64 && norm.byte(1u64) == 58u8 && norm.byte(2u64) == 92u8 { return norm.clone() }
+    let nm: str = path_file_name(norm)
+    if nm.len() == 0u64 { norm.clone() } else { nm }
+}
+
+pub fn scan_start(input: str, now_ns: u64) -> ScanJob needs { Kernel32 } {
+    let trimmed: str = normalize_root(input)
+    if trimmed.len() == 0u64 { return failed_job("Укажите путь к папке или диску", 123u32, now_ns) }
+    let norm: str = full_path(trimmed)
+    let handle: u64 = match open_dir(norm.clone()) {
+        .Ok(h) => h,
+        .Err(code) => return failed_job("Не удалось открыть папку: ${scan_error_text(code)}", code, now_ns),
+    }
+    let tree = tree_new(norm.clone(), root_display_name(norm.clone()))
+    ScanJob {
+        phase: .Running, tree, queue: [], qhead: 0u64, active: true, active_handle: handle,
+        active_node: 0u32, active_path: norm.clone(), current_path: norm.clone(), seen: IdSet.new(),
+        started_ns: now_ns, finished_ns: 0u64,
+    }
+}
+
+priv fn apply_entry(mut job: ScanJob, e: RawEntry) {
+    let parent: u32 = job.active_node
+    let fl: u32 = 0u32
+    if (e.attrs & 2u32) != 0u32 { fl |= FLAG_HIDDEN }
+    if (e.attrs & 4u32) != 0u32 { fl |= FLAG_SYSTEM }
+    if (e.attrs & 0x800u32) != 0u32 { fl |= FLAG_COMPRESSED }
+    if (e.attrs & 0x200u32) != 0u32 { fl |= FLAG_SPARSE }
+    if e.reparse { fl |= FLAG_REPARSE }
+    if e.cloud { fl |= FLAG_CLOUD }
+    if e.is_dir {
+        let child_path: str = if e.reparse { "" } else { join_path(job.active_path, e.name) }
+        let id: u32 = job.tree.add_dir(parent, e.name, e.mtime, fl)
+        if !e.reparse {
+            job.queue.push(PendingDir { node: id, path: child_path })
+        }
+    } else {
+        let logical: u64 = e.logical
+        let alloc_self: u64 = e.allocated
+        if e.id_lo != 0u64 || e.id_hi != 0u64 {
+            if !job.seen.insert(e.id_lo, e.id_hi) {
+                alloc_self = 0u64
+                fl |= FLAG_HARDLINK
+            }
+        }
+        let _ = job.tree.add_file(parent, e.name, logical, alloc_self, e.mtime, fl)
+    }
+}
+
+/// Advances the scan by at most max_batches 64 KiB directory batches. Returns true while running.
+pub fn scan_step(mut job: ScanJob, max_batches: u64, now_ns: u64) -> bool needs { Kernel32 } {
+    if job.phase != .Running { return false }
+    let batches: u64 = 0u64
+    let working: bool = true
+    while working && batches < max_batches && job.phase is .Running {
+        if !job.active {
+            if job.qhead >= job.queue.len() {
+                job.phase = .Done
+                job.finished_ns = now_ns
+                job.current_path = ""
+                break
+            }
+            let node: u32 = job.queue[job.qhead].node
+            let path: str = job.queue[job.qhead].path.clone()
+            job.qhead += 1u64
+            match open_dir(path.clone()) {
+                .Ok(h) => {
+                    job.active = true
+                    job.active_handle = h
+                    job.active_node = node
+                    job.active_path = path.clone()
+                    job.current_path = path
+                }
+                .Err(code) => {
+                    job.tree.set_flag(node, FLAG_ERROR)
+                    job.tree.add_error(code, path.clone(), 1u8)
+                    continue
+                }
+            }
+        }
+        let b = read_dir_batch(job.active_handle)
+        let b_err: u32 = b.err
+        let b_done: bool = b.done
+        for e in move b.entries { apply_entry(mut job, e) }
+        job.batches += 1u64
+        batches += 1u64
+        if b_err != 0u32 {
+            let code: u32 = b_err
+            let bad_path: str = job.active_path.clone()
+            let bad_node: u32 = job.active_node
+            job.tree.set_flag(bad_node, FLAG_ERROR)
+            job.tree.add_error(code, bad_path, 1u8)
+            close_dir(job.active_handle)
+            job.active = false
+            job.current_path = job.active_path.clone()
+        } else if b_done {
+            close_dir(job.active_handle)
+            job.active = false
+            job.current_path = job.active_path.clone()
+        }
+    }
+    job.phase is .Running
+}
+
+pub fn scan_cancel(mut job: ScanJob) needs { Kernel32 } {
+    if job.active {
+        close_dir(job.active_handle)
+        job.active = false
+    }
+    if job.phase is .Running { job.phase = .Cancelled }
+}
+
+pub fn scan_run_all(mut job: ScanJob, now_ns: u64) -> bool needs { Kernel32 } {
+    let more: bool = scan_step(mut job, 1_000_000_000u64, now_ns)
+    let _ = more
+    job.phase is .Done
+}
+
+pub fn scan_summary_json(job: ScanJob) -> str {
+    if job.phase is .Failed {
+        return "{\"root\":\"\",\"done\":false,\"error\":\"${json_escape(job.fail_msg)}\",\"code\":${job.fail_code}}"
+    }
+    let t: ScanTree = job.tree
+    let r: Node = t.nodes[t.root]
+    let entries: str = ""
+    let ids: Vec<u32> = t.sorted_children(t.root, true, false)
+    let n: u64 = if ids.len() > 200u64 { 200u64 } else { ids.len() }
+    for i in 0..n {
+        let id: u32 = ids[i]
+        let nd: Node = t.nodes[id]
+        let nm: str = json_escape(t.name(id))
+        if i > 0u64 { std.text.push(mut entries, ",") }
+        let dir_flag: str = if is_dir_node(nd) { "true" } else { "false" }
+        std.text.push(mut entries, "{\"name\":\"${nm}\",\"dir\":${dir_flag},\"logical\":${nd.logical_total},\"allocated\":${nd.allocated_total},\"files\":${nd.files_total},\"dirs\":${nd.dirs_total}}")
+    }
+    let root_s: str = json_escape(t.root_path.clone())
+    let err_n: u64 = t.errors.len()
+    let err_list: str = ""
+    let en: u64 = if err_n > 50u64 { 50u64 } else { err_n }
+    for i in 0..en {
+        let er: ScanError = t.errors[i]
+        if i > 0u64 { std.text.push(mut err_list, ",") }
+        std.text.push(mut err_list, "{\"code\":${er.code},\"path\":\"${json_escape(er.path.clone())}\"}")
+    }
+    "{\"root\":\"${root_s}\",\"done\":true,\"files\":${r.files_total},\"dirs\":${r.dirs_total},\"logical\":${r.logical_total},\"allocated\":${r.allocated_total},\"errors\":${err_n},\"entries\":[${entries}],\"error_list\":[${err_list}]}"
+}

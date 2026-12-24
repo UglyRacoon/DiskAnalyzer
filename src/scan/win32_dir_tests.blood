@@ -1,0 +1,85 @@
+namespace diskanalyzer
+
+priv fn find_entry(entries: Vec<RawEntry>, name: str) -> Option<RawEntry> {
+    for i in 0..entries.len() {
+        if entries[i].name == name { return .Some(entries[i].clone()) }
+    }
+    .None
+}
+
+priv fn read_all(root: str) -> Vec<RawEntry> needs { Kernel32 } {
+    let all: Vec<RawEntry> = []
+    let handle: u64 = match open_dir(root) { .Ok(h) => h, .Err(_) => 0u64 }
+    if handle == 0u64 || handle == 0xFFFF_FFFF_FFFF_FFFFu64 { return all }
+    let mut_go: bool = true
+    while mut_go {
+        let b = read_dir_batch(handle)
+        let b_done: bool = b.done
+        let b_err: u32 = b.err
+        for e in move b.entries { all.push(move e) }
+        if b_err != 0u32 || b_done { mut_go = false }
+    }
+    close_dir(handle)
+    all
+}
+
+test "open_dir reads real files, directories and sizes" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv } {
+        let td = std.r#test.TempDir.with_prefix("da_win_dir")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let sub: str = td.join("sub")?
+        std.sys.Fs.make_dir_all(sub)?
+        std.sys.write_text(td.join("a.txt")?, "0123456789")?
+        std.sys.write_text(td.join("sub\\b.bin")?, "012345678901234567890123456789")?
+        let entries = read_all(td.path())
+        assert entries.len() == 2u64
+        let got_a = find_entry(entries, "a.txt") ?? RawEntry {
+            name: "", is_dir: false, logical: 0u64, allocated: 0u64, mtime: 0i64, attrs: 0u32,
+            reparse_tag: 0u32, id_lo: 0u64, id_hi: 0u64, reparse: false, cloud: false,
+        }
+        assert got_a.name == "a.txt" && !got_a.is_dir
+        assert got_a.logical == 10u64
+        assert got_a.allocated >= 10u64
+        let got_sub = find_entry(entries, "sub") ?? got_a
+        assert got_sub.name == "sub" && got_sub.is_dir
+        assert got_sub.id_lo != 0u64 || got_sub.id_hi != 0u64
+    }
+}
+
+test "open_dir handles unicode names and missing paths" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv } {
+        let td = std.r#test.TempDir.with_prefix("da_win_unicode")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let name: str = "тест-данные.txt"
+        let inner_path: str = td.join("русская папка")?
+        std.sys.Fs.make_dir_all(inner_path.clone())?
+        std.sys.write_text(join_path(inner_path.clone(), name), "abc")?
+        let sub_entries = read_all(td.path())
+        let folder = find_entry(sub_entries, "русская папка") ?? find_entry(sub_entries, "x") ?? sub_entries[0u64].clone()
+        assert folder.name == "русская папка" && folder.is_dir
+        let inner = read_all(inner_path)
+        let f = find_entry(inner.clone(), name) ?? inner[0u64].clone()
+        assert f.name == name && f.logical == 3u64
+        assert open_dir(td.join("no-such-dir-xyz")?) is .Err { .. }
+    }
+}
+
+test "logical_drives lists C:" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32 } {
+        let drives = logical_drives()
+        assert drives.len() >= 1u64
+        let has_c: bool = false
+        for d in drives { if d == "C:\\" { has_c = true } }
+        assert has_c
+    }
+}
+
+test "cloud reparse tag classification" {
+    assert is_cloud_tag(0x9000_001Au32)
+    assert is_cloud_tag(0x9000_F01Au32)
+    assert !is_cloud_tag(0xA000_000Cu32)
+    assert !is_cloud_tag(0x8000_0017u32)
+}

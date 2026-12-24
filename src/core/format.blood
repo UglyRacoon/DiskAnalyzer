@@ -182,18 +182,18 @@ pub fn path_parent(path: str) -> Option<str> {
 }
 
 pub fn json_escape(s: str) -> str {
-    let out: str = ""
+    let out = std.bytes.Bytes.with_capacity(s.len() + 8u64)
     let i: u64 = 0u64
     while i < s.len() {
         let b: u8 = s.byte(i)
-        if b == 92u8 { std.text.push(mut out, "\\\\") }
-        else if b == 34u8 { std.text.push(mut out, "\\\"") }
-        else if b == 10u8 { std.text.push(mut out, "\\n") }
-        else if b == 13u8 { std.text.push(mut out, "\\r") }
-        else if b == 9u8 { std.text.push(mut out, "\\t") }
-        else if b < 32u8 { std.text.push(mut out, " ") }
-        else { std.text.push_byte(mut out, b) }
+        if b == 92u8 { out.push_str("\\\\") }
+        else if b == 34u8 { out.push_str("\\\"") }
+        else if b == 10u8 { out.push_str("\\n") }
+        else if b == 13u8 { out.push_str("\\r") }
+        else if b == 9u8 { out.push_str("\\t") }
+        else if b < 32u8 { out.push_byte(32u8) }
+        else { out.push_byte(b) }
         i += 1u64
     }
-    out
+    std.text.from_utf8_lossy(out.view_of())
 }

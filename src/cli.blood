@@ -1,0 +1,88 @@
+namespace diskanalyzer
+
+pub const APP_VERSION: str = "0.1.0"
+
+pub fn write_line(s: str) -> bool needs { std.sys.Stdio } {
+    try {
+        let _ = std.sys.Stdio.write_out("${s}\n")?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn help_text() -> str {
+    "Disk Analyzer ${APP_VERSION} — анализатор дискового пространства на Blood\n\nИспользование:\n  DiskAnalyzer.exe                       открыть графический интерфейс\n  DiskAnalyzer.exe --scan <папка>        просканировать папку и вывести сводку\n  DiskAnalyzer.exe --scan <папка> --json вывести результат в JSON\n  DiskAnalyzer.exe --version             версия\n  DiskAnalyzer.exe --help                эта справка"
+}
+
+pub fn run_cli(args: Vec<str>) -> Option<u8> needs { Kernel32, std.sys.Stdio, std.sys.Clock } {
+    if args.len() == 0u64 { return .None }
+    let first: str = args[0u64]
+    if first == "--version" {
+        let _ = write_line("Disk Analyzer ${APP_VERSION} (Blood 0.0.22, Windows x64)")
+        return .Some(0u8)
+    }
+    if first == "--help" || first == "-h" {
+        let _ = write_line(help_text())
+        return .Some(0u8)
+    }
+    if first != "--scan" {
+        let _ = write_line(help_text())
+        return .Some(2u8)
+    }
+    if args.len() < 2u64 {
+        let _ = write_line("Ошибка: после --scan укажите путь к папке или диску")
+        return .Some(2u8)
+    }
+    let path: str = args[1u64]
+    let json: bool = false
+    for i in 2u64..args.len() {
+        if args[i] == "--json" { json = true }
+    }
+    let t0: u64 = std.sys.Clock.now()
+    let job = scan_start(path, t0)
+    if job.phase is .Running {
+        let _ = scan_step(mut job, 1_000_000_000u64, std.sys.Clock.now())
+    }
+    let elapsed_ms: u64 = (std.sys.Clock.now() - t0) / 1_000_000u64
+    if job.phase is .Failed {
+        if json {
+            let _ = write_line(scan_summary_json(job))
+        } else {
+            let _ = write_line("Ошибка: ${job.fail_msg}")
+        }
+        return .Some(1u8)
+    }
+    if job.phase is .Cancelled {
+        let _ = write_line("Сканирование отменено")
+        return .Some(130u8)
+    }
+    if json {
+        let _ = write_line(scan_summary_json(job))
+        return .Some(0u8)
+    }
+    let r: Node = job.tree.nodes[job.tree.root]
+    let _ = write_line("Папка: ${job.tree.root_path}")
+    let _ = write_line("На диске: ${format_size(r.allocated_total)} (${r.allocated_total} Б)")
+    let _ = write_line("Логический размер: ${format_size(r.logical_total)} (${r.logical_total} Б)")
+    let _ = write_line("Файлов: ${format_count(r.files_total)} · Папок: ${format_count(r.dirs_total)} · Ошибок: ${job.tree.errors.len()}")
+    let _ = write_line("Время: ${format_duration(elapsed_ms)} · Пакетов чтения: ${job.batches}")
+    let ids: Vec<u32> = job.tree.sorted_children(job.tree.root, true, false)
+    let top: u64 = if ids.len() > 10u64 { 10u64 } else { ids.len() }
+    if top > 0u64 {
+        let _ = write_line("Крупнейшее в папке:")
+        for i in 0..top {
+            let id: u32 = ids[i]
+            let nd: Node = job.tree.nodes[id]
+            let kind: str = if is_dir_node(nd) { "[папка]" } else { "[файл] " }
+            let _ = write_line("  ${format_size(nd.allocated_total)}  ${kind} ${job.tree.name(id)}")
+        }
+    }
+    if job.tree.errors.len() > 0u64 {
+        let _ = write_line("Недоступные папки:")
+        let en: u64 = if job.tree.errors.len() > 10u64 { 10u64 } else { job.tree.errors.len() }
+        for i in 0..en {
+            let er: ScanError = job.tree.errors[i]
+            let _ = write_line("  ${er.path} — ${scan_error_text(er.code)}")
+        }
+    }
+    .Some(0u8)
+}

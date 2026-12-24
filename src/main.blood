@@ -1,0 +1,14 @@
+namespace diskanalyzer
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+    let args = std.os.args()
+    provide { Kernel32 } {
+        match run_cli(args) {
+            .Some(code) => return code,
+            .None => {
+                let _ = write_line("GUI ещё не подключён")
+                return 0u8
+            }
+        }
+    }
+}
