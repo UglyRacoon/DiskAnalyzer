@@ -62,11 +62,21 @@ priv fn extended_path(path: str) -> str {
     "\\\\?\\${path}"
 }
 
-pub fn open_dir(path: str) -> Result<u64, u32> needs { Kernel32 } {
+priv fn open_dir_flags(path: str, flags: u32) -> Result<u64, u32> needs { Kernel32 } {
     let Option.Some(w) = wide_from_str(extended_path(path)) else { return .Err(123u32) }
-    let h: u64 = Kernel32.CreateFileW(w, 0x0010_0001u32, 7u32, 0u64, 3u32, 0x0220_0000u32, 0u64)
+    let h: u64 = Kernel32.CreateFileW(w, 0x0010_0001u32, 7u32, 0u64, 3u32, flags, 0u64)
     if h == 0u64 || h == 0xFFFF_FFFF_FFFF_FFFFu64 { return .Err(Kernel32.GetLastError()) }
     .Ok(h)
+}
+
+/// Opens a directory that is not the scan root: never follows a reparse point.
+pub fn open_dir(path: str) -> Result<u64, u32> needs { Kernel32 } {
+    open_dir_flags(path, 0x0220_0000u32)
+}
+
+/// Opens the scan root. A junction/symlink explicitly chosen by the user is followed once.
+pub fn open_root_dir(path: str) -> Result<u64, u32> needs { Kernel32 } {
+    open_dir_flags(path, 0x0200_0000u32)
 }
 
 pub fn close_dir(handle: u64) needs { Kernel32 } {

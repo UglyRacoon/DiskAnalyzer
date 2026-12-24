@@ -60,7 +60,7 @@ pub fn scan_start(input: str, now_ns: u64) -> ScanJob needs { Kernel32 } {
     let trimmed: str = normalize_root(input)
     if trimmed.len() == 0u64 { return failed_job("Укажите путь к папке или диску", 123u32, now_ns) }
     let norm: str = full_path(trimmed)
-    let handle: u64 = match open_dir(norm.clone()) {
+    let handle: u64 = match open_root_dir(norm.clone()) {
         .Ok(h) => h,
         .Err(code) => return failed_job("Не удалось открыть папку: ${scan_error_text(code)}", code, now_ns),
     }

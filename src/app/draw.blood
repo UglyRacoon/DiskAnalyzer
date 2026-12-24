@@ -171,8 +171,7 @@ pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
         v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.key(ui.KeyIn.F { n: 5u8 }, ui.Mods {}, Msg.Rescan)
             v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CloseOverlay)
-            v.key(ui.KeyIn.Enter, ui.Mods {}, Msg.OpenSelected)
-            v.key(ui.KeyIn.Char { ch: 111u32 }, ui.Mods { ctrl: true }, Msg.OpenBrowser)
+            v.key(ui.KeyIn.Char { ch: 111u32 }, ui.Mods { cmd: true }, Msg.OpenBrowser)
             draw_toolbar(mut v, s, p)
             if s.job.phase is .Running {
                 draw_progress(mut v, s, p)
@@ -421,6 +420,7 @@ priv fn draw_row(mut v: ui.View<Msg>, s: AppState, p: Pal, id: u32, index: u64) 
     let items: str = if is_dir_node(n) { format_count(n.files_total + n.dirs_total) } else { "—" }
     v.row_ix(index, ui.Box { w: .Fill, h: .Fixed { pt: ROW_H }, gap: 8.0, align: .Center, style: row_st }) { mut v =>
         v.on_click(Msg.Select { id })
+        v.on_key(ui.KeyIn.Enter, ui.Mods {}, Msg.OpenSelected)
         v.rect("dot", ui.Box { w: .Fixed { pt: 9.0 }, h: .Fixed { pt: 9.0 }, style: dot_st })
         v.text_box("name", label, .Fill, .Hug, name_st)
         v.text_box("size", format_size(val), .Fixed { pt: 108.0 }, .Hug, num_st)
@@ -553,9 +553,10 @@ priv fn draw_footer(mut v: ui.View<Msg>, s: AppState, p: Pal) {
 }
 
 priv fn draw_browser(mut v: ui.View<Msg>, s: AppState, p: Pal) {
-    let bg_st = v.style(ui.Style { bg: .Some(p.scrim) })
+    let bg_st = v.style(ui.Style { bg: .Some(p.scrim), overlay: true })
     let panel_st = panel_style(mut v, p)
     v.col("browser_bg", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: bg_st }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.BrowserCancel)
         v.col("browser", ui.Box { w: .Fixed { pt: 780.0 }, h: .Fixed { pt: 560.0 }, gap: 10.0, style: panel_st }) { mut v =>
             v.row("bh", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                 v.text("bt", "Выберите папку для сканирования", text_style(mut v, p.text, 18.0, ui.FACE_SEMIBOLD))
@@ -613,11 +614,12 @@ priv fn draw_browser(mut v: ui.View<Msg>, s: AppState, p: Pal) {
 }
 
 priv fn draw_errors(mut v: ui.View<Msg>, s: AppState, p: Pal) {
-    let bg_st = v.style(ui.Style { bg: .Some(p.scrim) })
+    let bg_st = v.style(ui.Style { bg: .Some(p.scrim), overlay: true })
     let panel_st = panel_style(mut v, p)
     let t: ScanTree = s.job.tree
     let narrow_st = v.style(ui.Style { bg: .Some(p.map_bg), border_w: 1.0, border: .Some(p.border), radius: 8.0, pad: ui.Insets.all(6.0) })
     v.col("errors_bg", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: bg_st }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CloseOverlay)
         v.col("errors", ui.Box { w: .Fixed { pt: 820.0 }, h: .Fixed { pt: 520.0 }, gap: 10.0, style: panel_st }) { mut v =>
             v.row("eh", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                 v.text("et", "Недоступные папки: ${t.errors.len()}", text_style(mut v, p.text, 18.0, ui.FACE_SEMIBOLD))

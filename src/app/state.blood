@@ -181,17 +181,18 @@ pub fn rebuild_view(mut s: AppState) {
     s.crumbs = ordered
     let ids: Vec<u32> = []
     let weights: Vec<u64> = []
-    let topn: u64 = if all.len() > MAP_MAX_ITEMS - 1u64 { MAP_MAX_ITEMS - 1u64 } else { all.len() }
+    let ranked: Vec<u32> = tree.sorted_children(s.current, alloc, false)
+    let topn: u64 = if ranked.len() > MAP_MAX_ITEMS - 1u64 { MAP_MAX_ITEMS - 1u64 } else { ranked.len() }
     let rest: u64 = 0u64
     for i in 0..topn {
-        let w: u64 = metric_total(tree.nodes[all[i]], alloc)
+        let w: u64 = metric_total(tree.nodes[ranked[i]], alloc)
         if w > 0u64 {
-            ids.push(all[i])
+            ids.push(ranked[i])
             weights.push(w)
         }
     }
-    for i in topn..all.len() {
-        rest += metric_total(tree.nodes[all[i]], alloc)
+    for i in topn..ranked.len() {
+        rest += metric_total(tree.nodes[ranked[i]], alloc)
     }
     if rest > 0u64 {
         ids.push(NONE)
@@ -286,6 +287,7 @@ pub fn open_browser(mut s: AppState) needs { std.sys.Fs } {
 }
 
 priv fn begin_scan(mut s: AppState, mut cmds: ui.Cmds<Msg>) needs { Kernel32, std.sys.Clock } {
+    if s.job.phase is .Running { scan_cancel(mut s.job) }
     let raw: str = if s.path_input.trim().len() > 0u64 { s.path_input.clone() } else { s.last_path.clone() }
     let now: u64 = std.sys.Clock.now()
     let job = scan_start(raw, now)
@@ -336,7 +338,6 @@ pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Ke
         }
         .Rescan => {
             if s.job.phase is .Running { return }
-            if s.last_path.len() > 0u64 { s.path_input = s.last_path.clone() }
             begin_scan(mut s, mut cmds)
         }
         .ScanTick => {
@@ -379,7 +380,10 @@ pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Ke
             }
             rebuild_view(mut s)
         }
-        .OpenBrowser => { open_browser(mut s) }
+        .OpenBrowser => {
+            if s.job.phase is .Running { return }
+            open_browser(mut s)
+        }
         .BrowserUp => {
             match path_parent(s.browser_path.clone()) {
                 .Some(p) => { s.browser_path = p; load_browser_dir(mut s) }

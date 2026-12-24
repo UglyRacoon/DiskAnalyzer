@@ -148,3 +148,42 @@ test "scan_job reads one directory across several 64 KiB batches" {
         assert job.tree.errors.len() == 0u64
     }
 }
+
+test "scan_start follows a junction chosen as the root and still skips nested junctions" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let td = std.r#test.TempDir.with_prefix("da_rootjunc")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let target: str = join_path(td.path(), "target")
+        let nested_target: str = join_path(td.path(), "other")
+        std.sys.Fs.make_dir_all(target.clone())?
+        std.sys.Fs.make_dir_all(nested_target.clone())?
+        std.sys.write_text(join_path(target.clone(), "inside.txt"), "abc")?
+        std.sys.write_text(join_path(nested_target.clone(), "secret.bin"), "zzzzz")?
+        let link: str = join_path(target.clone(), "nested_link")
+        let mk1 = std.sys.command("cmd.exe")
+        std.sys.arg(mut mk1, "/c")
+        std.sys.arg(mut mk1, "mklink")
+        std.sys.arg(mut mk1, "/J")
+        std.sys.arg(mut mk1, link.clone())
+        std.sys.arg(mut mk1, nested_target.clone())
+        let r1 = std.sys.run_bytes(mk1, 4096u64)?
+        assert r1.status is std.sys.Exit.Code { code: 0 }
+        let root_link: str = join_path(td.path(), "root_link")
+        let mk2 = std.sys.command("cmd.exe")
+        std.sys.arg(mut mk2, "/c")
+        std.sys.arg(mut mk2, "mklink")
+        std.sys.arg(mut mk2, "/J")
+        std.sys.arg(mut mk2, root_link.clone())
+        std.sys.arg(mut mk2, target.clone())
+        let r2 = std.sys.run_bytes(mk2, 4096u64)?
+        assert r2.status is std.sys.Exit.Code { code: 0 }
+        let job = run_job(root_link)
+        assert job.phase is .Done
+        assert job.tree.nodes[0u64].files_total == 1u64
+        assert job.tree.nodes[0u64].logical_total == 3u64
+        assert job.tree.errors.len() == 0u64
+        let link_node = find_child(job.tree, 0u32, "nested_link")
+        assert link_node != NONE && (job.tree.nodes[link_node].flags & FLAG_REPARSE) != 0u32
+    }
+}
