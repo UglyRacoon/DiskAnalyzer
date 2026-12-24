@@ -1,0 +1,241 @@
+namespace diskanalyzer
+
+priv fn scanned_state(root: str) -> AppState needs { Kernel32 } {
+    let drives: Vec<str> = ["C:\\"]
+    let s = new_state(drives, root.clone())
+    let job = scan_start(root, 0u64)
+    if job.phase is .Running { let _ = scan_run_all(mut job, 0u64) }
+    s.job = job
+    s.last_path = s.job.tree.root_path.clone()
+    rebuild_view(mut s)
+    select_first_row(mut s)
+    s
+}
+
+priv fn child_by_name(t: ScanTree, parent: u32, name: str) -> u32 {
+    for id in t.children(parent) {
+        if t.name(id) == name { return id }
+    }
+    NONE
+}
+
+test "rebuild_view sorts rows, lays out map and totals categories" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+        let td = std.r#test.TempDir.with_prefix("da_view")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "videos"))?
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "docs"))?
+        std.sys.write_text(join_path(root.clone(), "videos\\a.mkv"), "v".repeat(4000u64))?
+        std.sys.write_text(join_path(root.clone(), "videos\\b.mkv"), "v".repeat(2000u64))?
+        std.sys.write_text(join_path(root.clone(), "docs\\readme.pdf"), "d".repeat(1000u64))?
+        std.sys.write_text(join_path(root.clone(), "note.xyz"), "n".repeat(500u64))?
+        let mut_s = scanned_state(root.clone())
+        assert mut_s.job.phase is .Done
+        assert mut_s.rows.len() == 3u64
+        let t: ScanTree = mut_s.job.tree
+        assert t.name(mut_s.rows[0u64]) == "videos"
+        assert t.name(mut_s.rows[1u64]) == "docs"
+        assert t.name(mut_s.rows[2u64]) == "note.xyz"
+        assert mut_s.selected == mut_s.rows[0u64]
+        assert mut_s.map_rects.len() == 3u64
+        assert mut_s.map_ids.len() == 3u64
+        let r_videos = mut_s.map_rects[0u64]
+        let r_docs = mut_s.map_rects[1u64]
+        assert r_videos.w * r_videos.h > r_docs.w * r_docs.h
+        assert mut_s.cat_totals[CAT_VIDEO] > 0u64
+        assert mut_s.cat_totals[CAT_DOC] > 0u64
+        assert mut_s.cat_totals[CAT_OTHER] > 0u64
+        assert mut_s.cat_order.len() == 3u64
+        assert mut_s.crumbs.len() == 1u64
+        assert mut_s.current_total > 0u64
+    }
+}
+
+test "enter_dir, go_up and metric switch keep selection consistent" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+        let td = std.r#test.TempDir.with_prefix("da_nav")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "sub"))?
+        std.sys.write_text(join_path(root.clone(), "sub\\one.txt"), "1".repeat(3000u64))?
+        std.sys.write_text(join_path(root.clone(), "root.txt"), "r".repeat(100u64))?
+        let mut_s = scanned_state(root.clone())
+        let t: ScanTree = mut_s.job.tree
+        let sub = child_by_name(t, 0u32, "sub")
+        assert sub != NONE
+        assert enter_dir(mut mut_s, sub)
+        assert mut_s.current == sub
+        assert mut_s.rows.len() == 1u64
+        assert t.name(mut_s.rows[0u64]) == "one.txt"
+        assert mut_s.selected == mut_s.rows[0u64]
+        assert mut_s.crumbs.len() == 2u64
+        assert mut_s.map_rects.len() == 1u64
+        assert mut_s.cat_totals[CAT_DOC] > 0u64
+        let alloc_total = mut_s.current_total
+        mut_s.metric = Metric.Logical
+        rebuild_view(mut mut_s)
+        assert mut_s.selected == mut_s.rows[0u64]
+        assert mut_s.current_total <= alloc_total
+        assert go_up(mut mut_s)
+        assert mut_s.current == t.root
+        assert mut_s.selected == sub
+        assert mut_s.rows.len() == 2u64
+    }
+}
+
+test "non-directories and reparse points are not enterable" {
+    let t = tree_new("C:\\data", "data")
+    let _ = t.add_file(0u32, "file.txt", 10u64, 10u64, 0i64, 0u32)
+    let rp = t.add_dir(0u32, "junction", 0i64, FLAG_REPARSE)
+    let _ = rp
+    let mut_s = new_state(["C:\\"], "C:\\data".clone())
+    mut_s.job = ScanJob { phase: .Done, tree: t, queue: [], seen: IdSet.new() }
+    rebuild_view(mut mut_s)
+    assert !enter_dir(mut mut_s, 1u32)
+    assert !enter_dir(mut mut_s, 2u32)
+    assert mut_s.current == 0u32
+}
+
+test "list_subdirs returns sorted directories only" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+        let td = std.r#test.TempDir.with_prefix("da_dirs")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "zeta"))?
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "Alpha"))?
+        std.sys.write_text(join_path(root.clone(), "file.txt"), "x")?
+        let dirs = list_subdirs(root) ?? []
+        assert dirs.len() == 2u64
+        assert dirs[0u64] == "Alpha" && dirs[1u64] == "zeta"
+        assert list_subdirs(join_path(td.path(), "no-such-xyz")) is .None
+    }
+}
+
+test "draw_app renders start, results, browser and errors overlays headlessly" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+        let td = std.r#test.TempDir.with_prefix("da_draw")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.write_text(join_path(root.clone(), "clip.mp4"), "m".repeat(2048u64))?
+        let mut_s = scanned_state(root.clone())
+        let w = ui.Scene.open<Msg>(128u64, 1200.0, 780.0)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(mut_s, mut sh, ui.OutlineText {}, draw_app)
+        mut_s.overlay = Overlay.Browser
+        mut_s.browser_path = root.clone()
+        let sh2 = ui.FakeShell {}
+        let _ = w.step_with(mut_s, mut sh2, ui.OutlineText {}, draw_app)
+        mut_s.overlay = Overlay.Errors
+        let sh3 = ui.FakeShell {}
+        let _ = w.step_with(mut_s, mut sh3, ui.OutlineText {}, draw_app)
+        let mut_empty = new_state(["C:\\"], "C:\\".clone())
+        let sh4 = ui.FakeShell {}
+        let _ = w.step_with(mut_empty, mut sh4, ui.OutlineText {}, draw_app)
+    }
+}
+
+priv fn run_ticks(mut s: AppState) needs { Kernel32, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let guard: u64 = 0u64
+    while s.job.phase is .Running && guard < 10000u64 {
+        let mut_c = ui.Cmds.new<Msg>()
+        update(mut s, Msg.ScanTick, mut mut_c)
+        guard += 1u64
+    }
+}
+
+test "update drives path, scan ticks, metric, sort, selection and map clicks" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+        let td = std.r#test.TempDir.with_prefix("da_update")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "dirA"))?
+        std.sys.write_text(join_path(root.clone(), "dirA\\inside.mp4"), "v".repeat(1500u64))?
+        std.sys.write_text(join_path(root.clone(), "z.txt"), "t".repeat(200u64))?
+        std.sys.write_text(join_path(root.clone(), "a.log"), "l".repeat(100u64))?
+        let mut_s = new_state(["C:\\"], "C:\\".clone())
+        let c0 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.SetPath { value: root.clone() }, mut c0)
+        assert mut_s.path_input == root
+        let c1 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.StartScan, mut c1)
+        assert mut_s.job.phase is .Running
+        run_ticks(mut mut_s)
+        assert mut_s.job.phase is .Done
+        assert mut_s.rows.len() == 3u64
+        assert mut_s.selected != NONE
+        assert mut_s.overlay is Overlay.None
+        let c2 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.SetMetric { metric: Metric.Logical }, mut c2)
+        assert mut_s.metric is .Logical
+        let c3 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.CycleSort, mut c3)
+        assert mut_s.sort is .NameAsc
+        assert mut_s.job.tree.name(mut_s.rows[0u64]) == "a.log" || mut_s.job.tree.name(mut_s.rows[0u64]) == "dirA"
+        let r0: TMapRect = mut_s.map_rects[0u64]
+        let c4 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.MapClick { x: r0.x + r0.w * 0.5, y: r0.y + r0.h * 0.5 }, mut c4)
+        assert mut_s.selected == mut_s.map_ids[0u64]
+        let c5 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.GoUp, mut c5)
+        assert mut_s.current == 0u32
+    }
+}
+
+test "update cancels a running scan on Escape/CloseOverlay and reports failed paths" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+        let td = std.r#test.TempDir.with_prefix("da_cancel")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "sub"))?
+        std.sys.write_text(join_path(root.clone(), "sub\\f.bin"), "x".repeat(64u64))?
+        let mut_s = new_state(["C:\\"], root.clone())
+        let c1 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.StartScan, mut c1)
+        assert mut_s.job.phase is .Running
+        let c2 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.CloseOverlay, mut c2)
+        assert mut_s.job.phase is .Cancelled
+        let c3 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.SetPath { value: "Z:\\no-such-folder-abc".clone() }, mut c3)
+        let c4 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.StartScan, mut c4)
+        assert mut_s.job.phase is .Failed
+        assert mut_s.status_msg.len() > 0u64
+    }
+}
+
+test "update opens browser, loads drives and selects folder to start scan" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+        let td = std.r#test.TempDir.with_prefix("da_browser")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "inner"))?
+        std.sys.write_text(join_path(root.clone(), "inner\\k.txt"), "abc")?
+        let mut_s = new_state(["C:\\", "D:\\"], "C:\\".clone())
+        let c0 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.OpenBrowser, mut c0)
+        assert mut_s.overlay is Overlay.Browser
+        assert mut_s.browser_path == "C:\\"
+        let c1 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.BrowserCancel, mut c1)
+        assert mut_s.overlay is Overlay.None
+        mut_s.overlay = Overlay.Browser
+        mut_s.browser_path = root.clone()
+        let c2 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.BrowserChoose, mut c2)
+        assert mut_s.overlay is Overlay.None
+        assert mut_s.job.phase is .Running
+        run_ticks(mut mut_s)
+        assert mut_s.job.phase is .Done
+        assert mut_s.job.tree.nodes[0u64].files_total == 1u64
+    }
+}

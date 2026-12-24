@@ -127,3 +127,24 @@ test "scan_summary_json contains counters and entries" {
         assert js.contains("report.pdf")
     }
 }
+
+test "scan_job reads one directory across several 64 KiB batches" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv } {
+        let td = std.r#test.TempDir.with_prefix("da_bigdir")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        let pad: str = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        for i in 0..900u64 {
+            let name: str = "file-${i}-${pad}.dat"
+            std.sys.write_text(join_path(root.clone(), name), "ab")?
+        }
+        let job = run_job(root)
+        assert job.phase is .Done
+        let r: Node = job.tree.nodes[0u64]
+        assert r.files_total == 900u64
+        assert r.logical_total == 1800u64
+        assert job.batches >= 3u64
+        assert job.tree.errors.len() == 0u64
+    }
+}

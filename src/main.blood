@@ -1,13 +1,20 @@
 namespace diskanalyzer
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let args = std.os.args()
     provide { Kernel32 } {
         match run_cli(args) {
             .Some(code) => return code,
             .None => {
-                let _ = write_line("GUI ещё не подключён")
-                return 0u8
+                provide { ui.WindowHost } {
+                    let drives: Vec<str> = logical_drives()
+                    let start: str = std.sys.Env.var("USERPROFILE") ?? "C:\\"
+                    let init = new_state(drives, start)
+                    let rc: u8 = ui.app.run("Disk Analyzer", 1200.0, 780.0, init, draw_app, |mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>| {
+                        update(mut s, move msg, mut cmds)
+                    })
+                    return rc
+                }
             }
         }
     }

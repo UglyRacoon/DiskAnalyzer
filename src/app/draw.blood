@@ -1,0 +1,647 @@
+namespace diskanalyzer
+
+pub struct Pal {
+    pub dark: bool
+    pub bg: ui.Color
+    pub panel: ui.Color
+    pub panel2: ui.Color
+    pub row_alt: ui.Color
+    pub border: ui.Color
+    pub separator: ui.Color
+    pub text: ui.Color
+    pub muted: ui.Color
+    pub accent: ui.Color
+    pub accent_soft: ui.Color
+    pub on_accent: ui.Color
+    pub hover: ui.Color
+    pub selected: ui.Color
+    pub danger: ui.Color
+    pub danger_bg: ui.Color
+    pub track: ui.Color
+    pub scrim: ui.Color
+    pub map_bg: ui.Color
+    pub map_sel: ui.Color
+    pub tile_label: ui.Color
+}
+
+pub fn palette(dark: bool) -> Pal {
+    if dark {
+        Pal {
+            dark: true,
+            bg: ui.Color.srgb(13u8, 18u8, 24u8, 1.0),
+            panel: ui.Color.srgb(20u8, 27u8, 36u8, 1.0),
+            panel2: ui.Color.srgb(28u8, 37u8, 49u8, 1.0),
+            row_alt: ui.Color.srgb(24u8, 33u8, 44u8, 1.0),
+            border: ui.Color.srgb(43u8, 56u8, 72u8, 1.0),
+            separator: ui.Color.srgb(35u8, 47u8, 62u8, 1.0),
+            text: ui.Color.srgb(232u8, 238u8, 245u8, 1.0),
+            muted: ui.Color.srgb(148u8, 163u8, 181u8, 1.0),
+            accent: ui.Color.srgb(59u8, 130u8, 246u8, 1.0),
+            accent_soft: ui.Color.srgb(37u8, 99u8, 235u8, 1.0),
+            on_accent: ui.Color.srgb(255u8, 255u8, 255u8, 1.0),
+            hover: ui.Color.srgb(33u8, 44u8, 58u8, 1.0),
+            selected: ui.Color.srgb(29u8, 53u8, 87u8, 1.0),
+            danger: ui.Color.srgb(248u8, 113u8, 113u8, 1.0),
+            danger_bg: ui.Color.srgb(58u8, 29u8, 34u8, 1.0),
+            track: ui.Color.srgb(38u8, 50u8, 66u8, 1.0),
+            scrim: ui.Color.srgb(5u8, 8u8, 12u8, 0.72),
+            map_bg: ui.Color.srgb(15u8, 22u8, 30u8, 1.0),
+            map_sel: ui.Color.srgb(255u8, 255u8, 255u8, 1.0),
+            tile_label: ui.Color.srgb(11u8, 18u8, 32u8, 0.95),
+        }
+    } else {
+        Pal {
+            dark: false,
+            bg: ui.Color.srgb(241u8, 244u8, 248u8, 1.0),
+            panel: ui.Color.srgb(255u8, 255u8, 255u8, 1.0),
+            panel2: ui.Color.srgb(245u8, 248u8, 252u8, 1.0),
+            row_alt: ui.Color.srgb(247u8, 250u8, 253u8, 1.0),
+            border: ui.Color.srgb(213u8, 222u8, 233u8, 1.0),
+            separator: ui.Color.srgb(226u8, 232u8, 240u8, 1.0),
+            text: ui.Color.srgb(22u8, 34u8, 50u8, 1.0),
+            muted: ui.Color.srgb(93u8, 109u8, 128u8, 1.0),
+            accent: ui.Color.srgb(37u8, 99u8, 235u8, 1.0),
+            accent_soft: ui.Color.srgb(29u8, 78u8, 216u8, 1.0),
+            on_accent: ui.Color.srgb(255u8, 255u8, 255u8, 1.0),
+            hover: ui.Color.srgb(234u8, 241u8, 251u8, 1.0),
+            selected: ui.Color.srgb(220u8, 233u8, 255u8, 1.0),
+            danger: ui.Color.srgb(220u8, 38u8, 38u8, 1.0),
+            danger_bg: ui.Color.srgb(253u8, 232u8, 232u8, 1.0),
+            track: ui.Color.srgb(221u8, 230u8, 240u8, 1.0),
+            scrim: ui.Color.srgb(15u8, 23u8, 42u8, 0.45),
+            map_bg: ui.Color.srgb(234u8, 240u8, 247u8, 1.0),
+            map_sel: ui.Color.srgb(15u8, 23u8, 42u8, 1.0),
+            tile_label: ui.Color.srgb(11u8, 18u8, 32u8, 0.95),
+        }
+    }
+}
+
+pub fn category_color(cat: u8) -> ui.Color {
+    match cat {
+        CAT_VIDEO => ui.Color.srgb(127u8, 178u8, 255u8, 1.0),
+        CAT_IMAGE => ui.Color.srgb(111u8, 221u8, 181u8, 1.0),
+        CAT_AUDIO => ui.Color.srgb(246u8, 207u8, 122u8, 1.0),
+        CAT_ARCHIVE => ui.Color.srgb(242u8, 155u8, 196u8, 1.0),
+        CAT_DOC => ui.Color.srgb(191u8, 168u8, 247u8, 1.0),
+        CAT_CODE => ui.Color.srgb(111u8, 214u8, 226u8, 1.0),
+        CAT_PROGRAM => ui.Color.srgb(246u8, 174u8, 130u8, 1.0),
+        _ => ui.Color.srgb(169u8, 182u8, 199u8, 1.0),
+    }
+}
+
+pub fn dir_color() -> ui.Color { ui.Color.srgb(142u8, 166u8, 216u8, 1.0) }
+pub fn other_color() -> ui.Color { ui.Color.srgb(130u8, 145u8, 163u8, 1.0) }
+
+priv fn item_color(t: ScanTree, id: u32) -> ui.Color {
+    if is_dir_node(t.nodes[id]) { return dir_color() }
+    category_color(category_of(t.name(id)))
+}
+
+priv fn text_style(mut v: ui.View<Msg>, color: ui.Color, size: f32, face: u8) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(color), font: ui.Font.sized(size, face) })
+}
+
+priv fn text_style_r(mut v: ui.View<Msg>, color: ui.Color, size: f32, face: u8) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(color), font: ui.Font.aligned(size, face, ui.TextAlign.Right) })
+}
+
+priv fn text_style_c(mut v: ui.View<Msg>, color: ui.Color, size: f32, face: u8) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(color), font: ui.Font.aligned(size, face, ui.TextAlign.Center) })
+}
+
+priv fn btn_style(mut v: ui.View<Msg>, p: Pal, primary: bool, ghost: bool, active: bool, disabled: bool, small: bool) -> ui.StyleId {
+    let transparent: ui.Color = ui.Color.srgb(0u8, 0u8, 0u8, 0.0)
+    let bg: ui.Color = if ghost { if active { p.selected } else { transparent } } else if primary { p.accent } else { p.panel2 }
+    let hover_bg: ui.Color = if ghost { p.hover } else if primary { ui.Color.over_srgb(p.accent, p.on_accent, 0.14) } else { p.hover }
+    let pressed_bg: ui.Color = if ghost { p.selected } else if primary { ui.Color.over_srgb(p.accent, p.on_accent, 0.26) } else { p.selected }
+    let fg: ui.Color = if disabled { p.muted } else if primary { p.on_accent } else if ghost && active { p.accent } else { p.text }
+    let bw: f32 = if primary || ghost { 0.0 } else { 1.0 }
+    let bcol: ui.Color = if primary || ghost { transparent } else { p.border }
+    let radius: f32 = if small { 6.0 } else { 8.0 }
+    let pad: ui.Insets = if small { ui.Insets.xy(8.0, 4.0) } else { ui.Insets.xy(14.0, 7.0) }
+    let fs: f32 = if small { 12.0 } else { 13.0 }
+    v.style(ui.Style {
+        bg: .Some(bg), hover_bg: .Some(hover_bg), pressed_bg: .Some(pressed_bg), color: .Some(fg),
+        border_w: bw, border: .Some(bcol), radius, pad, font: ui.Font.aligned(fs, ui.FACE_MEDIUM, ui.TextAlign.Center),
+        opacity: if disabled { 0.4 } else { 1.0 },
+    })
+}
+
+priv fn draw_button(mut v: ui.View<Msg>, p: Pal, key: str, label: str, primary: bool, disabled: bool, w_pt: f32, msg: Msg) {
+    let w: ui.Sizing = if w_pt > 0.0 { .Fixed { pt: w_pt } } else { .Hug }
+    let st = btn_style(mut v, p, primary, false, false, disabled, false)
+    let h: f32 = 36.0
+    if disabled {
+        v.row(key, ui.Box { w, h: .Fixed { pt: h }, align: .Center, style: st }) { mut v =>
+            let ls = text_style_c(mut v, p.muted, 13.0, ui.FACE_MEDIUM)
+            v.text("lbl", label, ls)
+        }
+    } else {
+        v.button_box(key, label, w, .Fixed { pt: h }, st, msg.clone())
+    }
+}
+
+priv fn ghost_button(mut v: ui.View<Msg>, p: Pal, key: str, label: str, active: bool, disabled: bool, msg: Msg) {
+    let st = btn_style(mut v, p, false, true, active, disabled, true)
+    if disabled {
+        v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, style: st }) { mut v =>
+            let ls = text_style_c(mut v, p.muted, 12.0, ui.FACE_MEDIUM)
+            v.text("lbl", label, ls)
+        }
+    } else {
+        v.button_box(key, label, .Hug, .Fixed { pt: 28.0 }, st, msg.clone())
+    }
+}
+
+priv fn fit_tile_label(name: str, width: f32) -> str {
+    if name.len() == 0u64 { return "" }
+    let max_chars: u64 = (width / 7.0).to_u64()
+    if max_chars < 3u64 { return "" }
+    let max_bytes: u64 = max_chars
+    if name.len() <= max_bytes { return name.clone() }
+    let cut: u64 = std.text.floor_char_boundary(name, max_bytes)
+    if cut == 0u64 { return "" }
+    "${name[0u64..cut]}…"
+}
+
+pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
+    let p: Pal = palette(s.theme_dark)
+    let root_st = v.style(ui.Style { bg: .Some(p.bg) })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
+        v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.key(ui.KeyIn.F { n: 5u8 }, ui.Mods {}, Msg.Rescan)
+            v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CloseOverlay)
+            v.key(ui.KeyIn.Enter, ui.Mods {}, Msg.OpenSelected)
+            v.key(ui.KeyIn.Char { ch: 111u32 }, ui.Mods { ctrl: true }, Msg.OpenBrowser)
+            draw_toolbar(mut v, s, p)
+            if s.job.phase is .Running {
+                draw_progress(mut v, s, p)
+                draw_scanning(mut v, s, p)
+            } else if s.job.phase is .Done {
+                draw_results(mut v, s, p)
+            } else {
+                draw_start(mut v, s, p)
+            }
+            draw_footer(mut v, s, p)
+        }
+        if s.overlay is .Browser { draw_browser(mut v, s, p) }
+        else if s.overlay is .Errors { draw_errors(mut v, s, p) }
+    }
+}
+
+priv fn draw_toolbar(mut v: ui.View<Msg>, s: AppState, p: Pal) {
+    let st = v.style(ui.Style { bg: .Some(p.panel) })
+    let running: bool = s.job.phase is .Running
+    v.col("top", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+        v.row("toolbar", ui.Box { w: .Fill, h: .Fixed { pt: 64.0 }, gap: 8.0, align: .Center, pad: ui.Insets.xy(16.0, 12.0), style: st }) { mut v =>
+            let title_st = text_style(mut v, p.text, 17.0, ui.FACE_SEMIBOLD)
+            let sub_st = text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR)
+            v.col("brand", ui.Box { w: .Fixed { pt: 146.0 }, gap: 1.0 }) { mut v =>
+                v.text("name", "Disk Analyzer", title_st)
+                v.text("sub", "анализ диска", sub_st)
+            }
+            let field_st = v.style(ui.Style { bg: .Some(p.panel2), border_w: 1.0, border: .Some(p.border), radius: 8.0, pad: ui.Insets.xy(12.0, 6.0), color: .Some(p.text), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+            v.field("path", "Введите путь к папке или диску…", s.path_input, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 38.0 }, style: field_st }, |move value| Msg.SetPath { value })
+            draw_button(mut v, p, "browse", "Обзор…", false, running, 0.0, Msg.OpenBrowser)
+            if running {
+                draw_button(mut v, p, "stop", "Остановить", false, false, 0.0, Msg.CancelScan)
+            } else {
+                draw_button(mut v, p, "scan", "Сканировать", true, false, 0.0, Msg.StartScan)
+            }
+            ghost_button(mut v, p, "theme", if s.theme_dark { "Светлая" } else { "Тёмная" }, false, false, Msg.ToggleTheme)
+        }
+        v.rect("sep_top", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.separator) }) })
+    }
+}
+
+priv fn draw_progress(mut v: ui.View<Msg>, s: AppState, p: Pal) {
+    let st = v.style(ui.Style { bg: .Some(p.panel2) })
+    let t: ScanTree = s.job.tree
+    let r: Node = t.nodes[t.root]
+    let info: str = "Сканирую · ${format_count(r.files_total)} файлов · ${format_count(r.dirs_total)} папок · ${format_size(metric_total(r, metric_is_allocated(s.metric)))} · ошибок: ${t.errors.len()}"
+    v.row("progress", ui.Box { w: .Fill, h: .Fixed { pt: 42.0 }, gap: 10.0, align: .Center, pad: ui.Insets.xy(16.0, 8.0), style: st }) { mut v =>
+        ui.kit.spinner(mut v, "spin", 16.0, p.accent)
+        let s1 = text_style(mut v, p.text, 13.0, ui.FACE_MEDIUM)
+        v.text("info", info, s1)
+        v.space()
+        let cur: str = if s.job.current_path.len() > 0u64 { s.job.current_path.clone() } else { s.job.tree.root_path.clone() }
+        v.text_box("cur", cur, .Fixed { pt: 460.0 }, .Hug, v.style(ui.Style { color: .Some(p.muted), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, ui.TextAlign.Right) }))
+    }
+}
+
+priv fn draw_scanning(mut v: ui.View<Msg>, s: AppState, p: Pal) {
+    let t: ScanTree = s.job.tree
+    let r: Node = t.nodes[t.root]
+    v.col("scanning", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(32.0), gap: 14.0, align: .Center, justify: .Center }) { mut v =>
+        let h1 = text_style_c(mut v, p.text, 24.0, ui.FACE_SEMIBOLD)
+        let h2 = text_style_c(mut v, p.muted, 13.0, ui.FACE_REGULAR)
+        v.text("title", "Читаю каталоги…", h1)
+        v.text("hint", "Результаты появятся автоматически. «Остановить» или Esc прерывает скан.", h2)
+        v.row("stats", ui.Box { w: .Hug, gap: 12.0, align: .Center }) { mut v =>
+            let st = v.style(ui.Style { bg: .Some(p.panel), border_w: 1.0, border: .Some(p.border), radius: 12.0, pad: ui.Insets.xy(18.0, 12.0) })
+            v.col("c1", ui.Box { w: .Fixed { pt: 170.0 }, gap: 2.0, style: st, align: .Center }) { mut v =>
+                v.text("v", format_size(metric_total(r, metric_is_allocated(s.metric))), text_style_c(mut v, p.text, 20.0, ui.FACE_SEMIBOLD))
+                v.text("l", if s.metric is .Allocated { "на диске" } else { "логический размер" }, text_style_c(mut v, p.muted, 11.0, ui.FACE_REGULAR))
+            }
+            v.col("c2", ui.Box { w: .Fixed { pt: 170.0 }, gap: 2.0, style: st, align: .Center }) { mut v =>
+                v.text("v", format_count(r.files_total), text_style_c(mut v, p.text, 20.0, ui.FACE_SEMIBOLD))
+                v.text("l", "файлов", text_style_c(mut v, p.muted, 11.0, ui.FACE_REGULAR))
+            }
+            v.col("c3", ui.Box { w: .Fixed { pt: 170.0 }, gap: 2.0, style: st, align: .Center }) { mut v =>
+                v.text("v", format_count(r.dirs_total), text_style_c(mut v, p.text, 20.0, ui.FACE_SEMIBOLD))
+                v.text("l", "папок", text_style_c(mut v, p.muted, 11.0, ui.FACE_REGULAR))
+            }
+        }
+    }
+}
+
+priv fn draw_banner(mut v: ui.View<Msg>, p: Pal, text: str, danger: bool) {
+    let bg: ui.Color = if danger { p.danger_bg } else { p.panel2 }
+    let fg: ui.Color = if danger { p.danger } else { p.muted }
+    let st = v.style(ui.Style { bg: .Some(bg), radius: 8.0, pad: ui.Insets.xy(12.0, 8.0), border_w: 1.0, border: .Some(if danger { p.danger } else { p.border }) })
+    v.row("banner", ui.Box { w: .Fill, h: .Hug, style: st, align: .Center }) { mut v =>
+        let ts = text_style(mut v, fg, 12.5, ui.FACE_MEDIUM)
+        v.text("msg", text, ts)
+    }
+}
+
+priv fn draw_start(mut v: ui.View<Msg>, s: AppState, p: Pal) {
+    v.col("start", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(36.0), gap: 16.0 }) { mut v =>
+        let h1 = text_style(mut v, p.text, 28.0, ui.FACE_SEMIBOLD)
+        let h2 = text_style(mut v, p.muted, 14.0, ui.FACE_REGULAR)
+        v.text("title", "Что занимает место на диске?", h1)
+        v.text("sub", "Выберите диск или папку — покажу крупнейшие объекты, карту пространства и типы файлов. Скан только читает данные.", h2)
+        if s.status_msg.len() > 0u64 { draw_banner(mut v, p, s.status_msg.clone(), true) }
+        v.col("card", ui.Box { w: .Fill, h: .Hug, gap: 14.0, pad: ui.Insets.all(22.0), style: v.style(ui.Style { bg: .Some(p.panel), border_w: 1.0, border: .Some(p.border), radius: 14.0 }) }) { mut v =>
+            v.text("l1", "Локальные диски", text_style(mut v, p.text, 15.0, ui.FACE_SEMIBOLD))
+            v.row("drives", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                let dn: u64 = if s.drives.len() > 10u64 { 10u64 } else { s.drives.len() }
+                if dn == 0u64 { v.text("none", "Диски не найдены — введите путь в строке сверху.", text_style(mut v, p.muted, 13.0, ui.FACE_REGULAR)) }
+                for i in 0..dn {
+                    draw_button(mut v, p, "drive_${i}", "Диск ${s.drives[i]}", false, false, 0.0, Msg.ScanDrive { index: i.to_u32() })
+                }
+            }
+            v.rect("d1", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.separator) }) })
+            v.text("l2", "Или выберите папку", text_style(mut v, p.text, 15.0, ui.FACE_SEMIBOLD))
+            v.row("pick", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                draw_button(mut v, p, "pick_btn", "Обзор папок…", true, false, 0.0, Msg.OpenBrowser)
+                v.text("hint", "Путь можно ввести вручную в строке сверху и нажать «Сканировать».", text_style(mut v, p.muted, 12.5, ui.FACE_REGULAR))
+            }
+        }
+        let tip = text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR)
+        v.text("tip1", "«На диске» учитывает реально занятые кластеры и считает жёсткие ссылки один раз.", tip)
+        v.text("tip2", "«Размер файлов» суммирует логические размеры всех имён. Ссылки и точки монтирования не раскрываются.", tip)
+    }
+}
+
+priv fn summary_strip(mut v: ui.View<Msg>, s: AppState, p: Pal) {
+    let t: ScanTree = s.job.tree
+    let r: Node = t.nodes[t.root]
+    let alloc: bool = s.metric is .Allocated
+    let total: u64 = metric_total(r, alloc)
+    let ms: u64 = if s.job.finished_ns > s.job.started_ns { (s.job.finished_ns - s.job.started_ns) / 1_000_000u64 } else { 0u64 }
+    v.row("summary", ui.Box { w: .Fill, h: .Fixed { pt: 58.0 }, gap: 10.0, align: .Center, pad: ui.Insets.xy(16.0, 8.0) }) { mut v =>
+        v.col("metric", ui.Box { w: .Hug, gap: 2.0 }) { mut v =>
+            let seg_st = v.style(ui.Style { bg: .Some(p.panel2), radius: 8.0, pad: ui.Insets.all(2.0), border_w: 1.0, border: .Some(p.border) })
+            v.row("seg", ui.Box { w: .Hug, gap: 2.0, style: seg_st, align: .Center }) { mut v =>
+                ghost_button(mut v, p, "m_alloc", "На диске", s.metric is .Allocated, false, Msg.SetMetric { metric: Metric.Allocated })
+                ghost_button(mut v, p, "m_log", "Размер файлов", s.metric is .Logical, false, Msg.SetMetric { metric: Metric.Logical })
+            }
+        }
+        v.rect("vs", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 30.0 }, style: v.style(ui.Style { bg: .Some(p.separator) }) })
+        v.col("total", ui.Box { w: .Hug, gap: 0.0 }) { mut v =>
+            v.text("v", format_size(total), text_style(mut v, p.text, 20.0, ui.FACE_SEMIBOLD))
+            v.text("l", if alloc { "всего на диске" } else { "суммарный размер файлов" }, text_style(mut v, p.muted, 11.0, ui.FACE_REGULAR))
+        }
+        v.col("counts", ui.Box { w: .Hug, gap: 2.0 }) { mut v =>
+            v.text("v", "${format_count(r.files_total)} файлов · ${format_count(r.dirs_total)} папок", text_style(mut v, p.text, 13.0, ui.FACE_MEDIUM))
+            v.text("l", "просканировано за ${format_duration(ms)} · ${format_count(s.job.batches)} пакетов", text_style(mut v, p.muted, 11.0, ui.FACE_REGULAR))
+        }
+        v.space()
+        if t.errors.len() > 0u64 {
+            let bg_red = v.style(ui.Style { bg: .Some(p.danger_bg), hover_bg: .Some(p.danger_bg), pressed_bg: .Some(p.danger_bg), color: .Some(p.danger), radius: 6.0, pad: ui.Insets.xy(10.0, 5.0), border_w: 1.0, border: .Some(p.danger), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, ui.TextAlign.Center) })
+            v.button_box("errors_btn", "Недоступно папок: ${t.errors.len()}", .Hug, .Fixed { pt: 30.0 }, bg_red, Msg.ShowErrors)
+        }
+        draw_button(mut v, p, "rescan", "Повторить", false, s.job.phase is .Running, 0.0, Msg.Rescan)
+    }
+}
+
+priv fn can_enter(t: ScanTree, id: u32) -> bool {
+    if id == NONE || id >= t.nodes.len().to_u32() { return false }
+    let n: Node = t.nodes[id]
+    is_dir_node(n) && !is_reparse_node(n) && (n.flags & FLAG_ERROR) == 0u32
+}
+
+priv fn draw_results(mut v: ui.View<Msg>, s: AppState, p: Pal) {
+    summary_strip(mut v, s, p)
+    v.row("content", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(16.0, 12.0), gap: 12.0 }) { mut v =>
+        draw_left_panel(mut v, s, p)
+        draw_right_panel(mut v, s, p)
+    }
+}
+
+priv fn panel_style(mut v: ui.View<Msg>, p: Pal) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(p.panel), border_w: 1.0, border: .Some(p.border), radius: 12.0, pad: ui.Insets.all(14.0), clip_children: true })
+}
+
+priv fn draw_left_panel(mut v: ui.View<Msg>, s: AppState, p: Pal) {
+    let t: ScanTree = s.job.tree
+    let alloc: bool = s.metric is .Allocated
+    let ps = panel_style(mut v, p)
+    v.col("left", ui.Box { w: .Fill, h: .Fill, gap: 8.0, style: ps }) { mut v =>
+        v.row("crumbs", ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, gap: 2.0, align: .Center }) { mut v =>
+            let start_i: u64 = if s.crumbs.len() > 4u64 { s.crumbs.len() - 3u64 } else { 0u64 }
+            if start_i > 0u64 {
+                let em = text_style(mut v, p.muted, 12.0, ui.FACE_MEDIUM)
+                v.text("ellipsis", "…", em)
+            }
+            for i in start_i..s.crumbs.len() {
+                let cid: u32 = s.crumbs[i]
+                let cname: str = if i == 0u64 { if t.root_path.len() > 0u64 { root_display_name(t.root_path.clone()) } else { t.name(cid) } } else { t.name(cid) }
+                let active: bool = cid == s.current
+                ghost_button(mut v, p, "crumb_${i}", cname, active, false, Msg.JumpTo { id: cid })
+                if i + 1u64 < s.crumbs.len() {
+                    let sep = text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR)
+                    v.text("csep_${i}", "›", sep)
+                }
+            }
+            v.space()
+            let up_dis: bool = s.current == t.root
+            ghost_button(mut v, p, "up", "Наверх", false, up_dis, Msg.GoUp)
+            ghost_button(mut v, p, "open", "Открыть папку", false, !can_enter(t, s.selected), Msg.OpenSelected)
+            ghost_button(mut v, p, "reveal", "В Проводнике", false, !(s.selected != NONE && s.selected < t.nodes.len().to_u32()), Msg.RevealSelected)
+        }
+        v.row("listhead", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, gap: 8.0, align: .Center }) { mut v =>
+            v.text_box("h_name", "Содержимое папки", .Fill, .Hug, text_style(mut v, p.muted, 12.0, ui.FACE_MEDIUM))
+            v.text_box("h_size", "Размер", .Fixed { pt: 108.0 }, .Hug, text_style_r(mut v, p.muted, 12.0, ui.FACE_MEDIUM))
+            v.text_box("h_pct", "%", .Fixed { pt: 64.0 }, .Hug, text_style_r(mut v, p.muted, 12.0, ui.FACE_MEDIUM))
+            v.text_box("h_items", "Элем.", .Fixed { pt: 72.0 }, .Hug, text_style_r(mut v, p.muted, 12.0, ui.FACE_MEDIUM))
+            ghost_button(mut v, p, "sort", sort_label(s.sort), false, false, Msg.CycleSort)
+        }
+        v.rect("hsep", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.separator) }) })
+        if s.rows.len() == 0u64 {
+            v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+                v.text("e1", "В этой папке нет вложенных элементов", text_style_c(mut v, p.text, 14.0, ui.FACE_MEDIUM))
+                v.text("e2", "Можно подняться наверх или выбрать другую папку.", text_style_c(mut v, p.muted, 12.0, ui.FACE_REGULAR))
+            }
+        } else {
+            v.scroll("rows", ui.Box { w: .Fill, h: .Fill, gap: 2.0 }) { mut v =>
+                for i in 0..s.rows.len() { draw_row(mut v, s, p, s.rows[i], i) }
+                if s.children_total > s.rows.len() {
+                    v.text("more", "Показаны первые ${s.rows.len()} из ${format_count(s.children_total)} элементов. Войдите в папку или измените сортировку.", text_style(mut v, p.muted, 11.5, ui.FACE_REGULAR))
+                }
+            }
+        }
+        let _ = alloc
+    }
+}
+
+priv fn draw_row(mut v: ui.View<Msg>, s: AppState, p: Pal, id: u32, index: u64) {
+    let t: ScanTree = s.job.tree
+    let n: Node = t.nodes[id]
+    let alloc: bool = s.metric is .Allocated
+    let sel: bool = id == s.selected
+    let val: u64 = metric_total(n, alloc)
+    let rgbg: ui.Color = if sel { p.selected } else if (index % 2u64) == 1u64 { p.row_alt } else { p.panel }
+    let hov: ui.Color = if sel { p.selected } else { p.hover }
+    let row_st = v.style(ui.Style { bg: .Some(rgbg), hover_bg: .Some(hov), pressed_bg: .Some(p.selected), radius: 6.0, pad: ui.Insets.xy(8.0, 0.0) })
+    let dot_st = v.style(ui.Style { bg: .Some(item_color(t, id)), radius: 3.0 })
+    let name_col: ui.Color = if sel { p.text } else { p.text }
+    let name_st = text_style(mut v, name_col, 13.0, ui.FACE_MEDIUM)
+    let num_st = text_style_r(mut v, p.text, 13.0, ui.FACE_MEDIUM)
+    let pct_st = text_style_r(mut v, p.muted, 12.5, ui.FACE_REGULAR)
+    let dim_st = text_style_r(mut v, p.muted, 12.5, ui.FACE_REGULAR)
+    let label: str = if is_dir_node(n) {
+        let mark: str = if is_reparse_node(n) { "↪ " } else { "▸ " }
+        "${mark}${t.name(id)}${row_badges(n)}"
+    } else {
+        "  ${t.name(id)}${row_badges(n)}"
+    }
+    let pct: str = format_percent(val, s.current_total)
+    let items: str = if is_dir_node(n) { format_count(n.files_total + n.dirs_total) } else { "—" }
+    v.row_ix(index, ui.Box { w: .Fill, h: .Fixed { pt: ROW_H }, gap: 8.0, align: .Center, style: row_st }) { mut v =>
+        v.on_click(Msg.Select { id })
+        v.rect("dot", ui.Box { w: .Fixed { pt: 9.0 }, h: .Fixed { pt: 9.0 }, style: dot_st })
+        v.text_box("name", label, .Fill, .Hug, name_st)
+        v.text_box("size", format_size(val), .Fixed { pt: 108.0 }, .Hug, num_st)
+        v.text_box("pct", pct, .Fixed { pt: 64.0 }, .Hug, pct_st)
+        v.text_box("items", items, .Fixed { pt: 72.0 }, .Hug, dim_st)
+    }
+}
+
+priv fn row_badges(n: Node) -> str {
+    let out: str = ""
+    if (n.flags & FLAG_HARDLINK) != 0u32 { std.text.push(mut out, "  ·H") }
+    if (n.flags & FLAG_CLOUD) != 0u32 { std.text.push(mut out, "  ·облако") }
+    if (n.flags & FLAG_ERROR) != 0u32 { std.text.push(mut out, "  ·!") }
+    if is_dir_node(n) && is_reparse_node(n) && (n.flags & FLAG_CLOUD) == 0u32 { std.text.push(mut out, "  ·ссылка") }
+    out
+}
+
+priv fn draw_right_panel(mut v: ui.View<Msg>, s: AppState, p: Pal) {
+    let t: ScanTree = s.job.tree
+    let alloc: bool = s.metric is .Allocated
+    let ps = panel_style(mut v, p)
+    let map_bg = v.style(ui.Style { bg: .Some(p.map_bg), radius: 8.0, clip_children: true })
+    v.col("right", ui.Box { w: .Fixed { pt: RIGHT_W }, h: .Fill, gap: 8.0, style: ps }) { mut v =>
+        v.row("map_head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .End }) { mut v =>
+            v.col("mh_l", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
+                v.text("t", "Карта пространства", text_style(mut v, p.text, 15.0, ui.FACE_SEMIBOLD))
+                v.text("s", "Прямоугольник = размер · клик выбирает объект", text_style(mut v, p.muted, 11.0, ui.FACE_REGULAR))
+            }
+        }
+        if s.map_rects.len() == 0u64 {
+            v.row("map_empty", ui.Box { w: .Fill, h: .Fixed { pt: MAP_H }, align: .Center, justify: .Center, style: map_bg }) { mut v =>
+                v.text("e", "В папке нет файлов с ненулевым размером", text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR))
+            }
+        } else {
+            v.stack("map", ui.Box { w: .Fixed { pt: MAP_W }, h: .Fixed { pt: MAP_H }, style: map_bg }) { mut v =>
+                let nr: u64 = s.map_rects.len()
+                for i in 0..nr {
+                    let r: TMapRect = s.map_rects[i]
+                    let idx: u64 = r.id.to_u64()
+                    if idx >= s.map_ids.len() { continue }
+                    let nid: u32 = s.map_ids[idx]
+                    let col: ui.Color = if nid == NONE { other_color() } else { item_color(t, nid) }
+                    let sel: bool = nid != NONE && nid == s.selected
+                    let mark = ui.PaintRect { at: ui.Rect.new(r.x, r.y, r.w, r.h), fill: col, radius: 3.0, border_w: if sel { 2.5 } else { 0.0 }, border_color: p.map_sel, pin_x: .Start, pin_y: .Start }
+                    let _ = v.paint_rect(mark)
+                }
+                let fnt = ui.Font.sized(11.0, ui.FACE_MEDIUM)
+                for i in 0..nr {
+                    let r: TMapRect = s.map_rects[i]
+                    if r.w < 44.0 || r.h < 20.0 { continue }
+                    let idx: u64 = r.id.to_u64()
+                    if idx >= s.map_ids.len() { continue }
+                    let nid: u32 = s.map_ids[idx]
+                    let nm: str = if nid == NONE { "Прочее" } else { t.name(nid) }
+                    let lab: str = fit_tile_label(nm, r.w - 12.0)
+                    if lab.len() == 0u64 { continue }
+                    let pm = ui.PaintText { at: ui.Rect.new(r.x + 6.0, r.y + 4.0, r.w - 12.0, 16.0), color: p.tile_label, font: fnt, pin_x: .Start, pin_y: .Start }
+                    let _ = v.paint_text(lab, pm)
+                }
+                v.spacer("map-hit", .Fill, .Fill)
+                v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> {
+                    if e.kind is .Down { button: .Left, .. } {
+                        .Send(Msg.MapClick { x: e.x, y: e.y })
+                    } else {
+                        .Pass
+                    }
+                })
+            }
+        }
+        v.rect("rsep", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.separator) }) })
+        v.text("types_t", "Типы файлов в папке", text_style(mut v, p.text, 14.0, ui.FACE_SEMIBOLD))
+        let total: u64 = s.current_total
+        if s.cat_order.len() == 0u64 {
+            v.text("types_e", "Нет файлов для разбивки по типам", text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR))
+        } else {
+            let cn: u64 = if s.cat_order.len() > 6u64 { 6u64 } else { s.cat_order.len() }
+            v.col("types", ui.Box { w: .Fill, h: .Fill, gap: 4.0 }) { mut v =>
+                for k in 0..cn {
+                    let c: u8 = s.cat_order[k]
+                    let val: u64 = s.cat_totals[c]
+                    let share: f32 = if total > 0u64 { val.to_f32() / total.to_f32() } else { 0.0 }
+                    let bar_w: f32 = if share > 0.0 && share < 0.025 { 3.0 } else { 128.0 * share }
+                    v.row_ix(k, ui.Box { w: .Fill, h: .Fixed { pt: 22.0 }, gap: 8.0, align: .Center }) { mut v =>
+                        v.rect("cdot", ui.Box { w: .Fixed { pt: 9.0 }, h: .Fixed { pt: 9.0 }, style: v.style(ui.Style { bg: .Some(category_color(c)), radius: 3.0 }) })
+                        v.text_box("cname", category_name(c), .Fixed { pt: 92.0 }, .Hug, text_style(mut v, p.text, 12.0, ui.FACE_REGULAR))
+                        v.row("ctrack", ui.Box { w: .Fixed { pt: 128.0 }, h: .Fixed { pt: 7.0 }, gap: 0.0, style: v.style(ui.Style { bg: .Some(p.track), radius: 4.0, clip_children: true }) }) { mut v =>
+                            v.rect("cfill", ui.Box { w: .Fixed { pt: bar_w }, h: .Fill, style: v.style(ui.Style { bg: .Some(category_color(c)), radius: 4.0 }) })
+                        }
+                        v.text_box("cpct", format_percent(val, total), .Fixed { pt: 52.0 }, .Hug, text_style_r(mut v, p.text, 12.0, ui.FACE_MEDIUM))
+                        v.text_box("csize", format_size(val), .Fill, .Hug, text_style_r(mut v, p.muted, 12.0, ui.FACE_REGULAR))
+                    }
+                }
+                if s.cat_order.len() > cn {
+                    let rest: str = "и ещё ${s.cat_order.len() - cn} типов"
+                    v.text("more_types", rest, text_style(mut v, p.muted, 11.5, ui.FACE_REGULAR))
+                }
+            }
+        }
+        let _ = alloc
+    }
+}
+
+priv fn draw_footer(mut v: ui.View<Msg>, s: AppState, p: Pal) {
+    let st = v.style(ui.Style { bg: .Some(p.panel) })
+    let sep = v.style(ui.Style { bg: .Some(p.separator) })
+    v.col("foot", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+        v.rect("fsep", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: sep })
+        v.row("footer", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, gap: 10.0, align: .Center, pad: ui.Insets.xy(16.0, 6.0), style: st }) { mut v =>
+            let t: ScanTree = s.job.tree
+            let has_sel: bool = s.selected != NONE && s.selected < t.nodes.len().to_u32() && t.root_path.len() > 0u64 && s.job.phase is .Done
+            if s.status_msg.len() > 0u64 {
+                let info: str = s.status_msg.clone()
+                let sts = text_style(mut v, p.danger, 12.5, ui.FACE_MEDIUM)
+                v.text_box("status", info, .Fill, .Hug, sts)
+            } else if has_sel {
+                let n: Node = t.nodes[s.selected]
+                let alloc: bool = s.metric is .Allocated
+                let kind: str = if is_dir_node(n) { "папка" } else { "файл" }
+                let info: str = "${t.name(s.selected)} · ${kind} · ${format_size(metric_total(n, alloc))} · ${format_percent(metric_total(n, alloc), s.current_total)} от папки"
+                let sel_st = text_style(mut v, p.text, 12.5, ui.FACE_MEDIUM)
+                let path_st = text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR)
+                v.text_box("sel", info, .Fixed { pt: 430.0 }, .Hug, sel_st)
+                v.text_box("path", t.path_of(s.selected), .Fill, .Hug, path_st)
+            } else {
+                let hint_st = text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR)
+                v.text_box("hint", "Выберите строку или прямоугольник на карте. Enter — войти в папку, F5 — повторить скан, Esc — отмена или закрыть окно.", .Fill, .Hug, hint_st)
+            }
+        }
+    }
+}
+
+priv fn draw_browser(mut v: ui.View<Msg>, s: AppState, p: Pal) {
+    let bg_st = v.style(ui.Style { bg: .Some(p.scrim) })
+    let panel_st = panel_style(mut v, p)
+    v.col("browser_bg", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: bg_st }) { mut v =>
+        v.col("browser", ui.Box { w: .Fixed { pt: 780.0 }, h: .Fixed { pt: 560.0 }, gap: 10.0, style: panel_st }) { mut v =>
+            v.row("bh", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                v.text("bt", "Выберите папку для сканирования", text_style(mut v, p.text, 18.0, ui.FACE_SEMIBOLD))
+                v.space()
+                ghost_button(mut v, p, "bx", "Закрыть", false, false, Msg.BrowserCancel)
+            }
+            v.row("bdrives", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                v.text("bd_l", "Диски:", text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR))
+                let dn: u64 = if s.drives.len() > 10u64 { 10u64 } else { s.drives.len() }
+                for i in 0..dn {
+                    let d: str = s.drives[i].clone()
+                    let act: bool = s.browser_path.starts_with(d.clone())
+                    ghost_button(mut v, p, "bd_${i}", d, act, false, Msg.BrowserDrive { index: i.to_u32() })
+                }
+                v.space()
+                let up_dis: bool = path_parent(s.browser_path.clone()) is .None
+                ghost_button(mut v, p, "bup", "Наверх", false, up_dis, Msg.BrowserUp)
+            }
+            let cur_st = v.style(ui.Style { bg: .Some(p.panel2), border_w: 1.0, border: .Some(p.border), radius: 8.0, pad: ui.Insets.xy(12.0, 9.0) })
+            v.row("bcur", ui.Box { w: .Fill, h: .Hug, style: cur_st, align: .Center }) { mut v =>
+                v.text_box("bpath", if s.browser_path.len() > 0u64 { s.browser_path.clone() } else { "Путь не выбран" }, .Fill, .Hug, text_style(mut v, p.text, 13.0, ui.FACE_MEDIUM))
+            }
+            let list_st = v.style(ui.Style { bg: .Some(p.map_bg), border_w: 1.0, border: .Some(p.border), radius: 8.0, pad: ui.Insets.all(6.0) })
+            v.col("blist_wrap", ui.Box { w: .Fill, h: .Fill, style: list_st }) { mut v =>
+                if s.browser_error.len() > 0u64 {
+                    let be = text_style(mut v, p.danger, 12.5, ui.FACE_MEDIUM)
+                    v.text("berr", s.browser_error.clone(), be)
+                } else if s.browser_dirs.len() == 0u64 {
+                    v.col("bempty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                        v.text("be", "Подпапок нет. Эту папку можно выбрать.", text_style(mut v, p.muted, 13.0, ui.FACE_REGULAR))
+                    }
+                } else {
+                    v.scroll("blist", ui.Box { w: .Fill, h: .Fill, gap: 2.0 }) { mut v =>
+                        let n: u64 = if s.browser_dirs.len() > 250u64 { 250u64 } else { s.browser_dirs.len() }
+                        for i in 0..n {
+                            let row_st = v.style(ui.Style { bg: .Some(p.panel), hover_bg: .Some(p.hover), pressed_bg: .Some(p.selected), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0) })
+                            let nm = text_style(mut v, p.text, 13.0, ui.FACE_REGULAR)
+                            v.row_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center, gap: 8.0, style: row_st }) { mut v =>
+                                v.on_click(Msg.BrowserOpen { index: i.to_u32() })
+                                v.text("arrow", "▸", text_style(mut v, p.accent, 12.0, ui.FACE_REGULAR))
+                                v.text_box("nm", s.browser_dirs[i].clone(), .Fill, .Hug, nm)
+                            }
+                        }
+                    }
+                }
+            }
+            v.row("bf", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                v.text("bhint", "Нажмите на папку, чтобы войти внутрь.", text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR))
+                v.space()
+                draw_button(mut v, p, "bcancel", "Отмена", false, false, 0.0, Msg.BrowserCancel)
+                draw_button(mut v, p, "bchoose", "Выбрать эту папку", true, s.browser_path.len() == 0u64, 0.0, Msg.BrowserChoose)
+            }
+        }
+    }
+}
+
+priv fn draw_errors(mut v: ui.View<Msg>, s: AppState, p: Pal) {
+    let bg_st = v.style(ui.Style { bg: .Some(p.scrim) })
+    let panel_st = panel_style(mut v, p)
+    let t: ScanTree = s.job.tree
+    let narrow_st = v.style(ui.Style { bg: .Some(p.map_bg), border_w: 1.0, border: .Some(p.border), radius: 8.0, pad: ui.Insets.all(6.0) })
+    v.col("errors_bg", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: bg_st }) { mut v =>
+        v.col("errors", ui.Box { w: .Fixed { pt: 820.0 }, h: .Fixed { pt: 520.0 }, gap: 10.0, style: panel_st }) { mut v =>
+            v.row("eh", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                v.text("et", "Недоступные папки: ${t.errors.len()}", text_style(mut v, p.text, 18.0, ui.FACE_SEMIBOLD))
+                v.space()
+                ghost_button(mut v, p, "ex", "Закрыть", false, false, Msg.CloseOverlay)
+            }
+            v.text("es", "Эти папки не удалось прочитать. Остальные данные посчитаны; скан не прерывался. Часто причина — системные ограничения доступа.", text_style(mut v, p.muted, 12.5, ui.FACE_REGULAR))
+            v.col("elist_wrap", ui.Box { w: .Fill, h: .Fill, style: narrow_st }) { mut v =>
+                v.scroll("elist", ui.Box { w: .Fill, h: .Fill, gap: 4.0 }) { mut v =>
+                    let n: u64 = if t.errors.len() > 200u64 { 200u64 } else { t.errors.len() }
+                    for i in 0..n {
+                        let er: ScanError = t.errors[i]
+                        let row_st = v.style(ui.Style { bg: .Some(p.panel2), radius: 6.0, pad: ui.Insets.xy(10.0, 7.0) })
+                        v.row_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, style: row_st }) { mut v =>
+                            v.text_box("ep", er.path.clone(), .Fill, .Hug, text_style(mut v, p.text, 12.5, ui.FACE_REGULAR))
+                            v.text_box("em", scan_error_text(er.code), .Fixed { pt: 180.0 }, .Hug, text_style_r(mut v, p.danger, 12.0, ui.FACE_MEDIUM))
+                        }
+                    }
+                }
+            }
+            v.row("ef", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                v.space()
+                draw_button(mut v, p, "eclose", "Понятно", true, false, 0.0, Msg.CloseOverlay)
+            }
+        }
+    }
+}

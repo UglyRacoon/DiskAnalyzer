@@ -36,7 +36,7 @@ pub fn full_path(path: str) -> str needs { Kernel32 } {
     s
 }
 
-pub fn create_hardlink(link_path: str, existing_path: str) -> bool needs { Kernel32 } {
+priv fn create_hardlink(link_path: str, existing_path: str) -> bool needs { Kernel32 } {
     let Option.Some(a) = wide_from_str(extended_path(link_path)) else { return false }
     let Option.Some(b) = wide_from_str(extended_path(existing_path)) else { return false }
     Kernel32.CreateHardLinkW(a, b, 0u64) != 0i32

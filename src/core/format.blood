@@ -100,7 +100,8 @@ pub fn format_count(n: u64) -> str {
     let i: u64 = 0u64
     while i < len {
         if i > 0u64 && (len - i) % 3u64 == 0u64 { std.text.push_byte(mut out, 32u8) }
-        std.text.push_byte(mut out, s.byte(i))
+        let b: u8 = s.byte(i)
+        if b < 128u8 { std.text.push_byte(mut out, b) }
         i += 1u64
     }
     out

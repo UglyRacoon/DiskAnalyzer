@@ -47,17 +47,6 @@ pub struct ScanTree {
 pub fn is_dir_node(n: Node) -> bool { (n.flags & 1u32) != 0u32 }
 pub fn is_reparse_node(n: Node) -> bool { (n.flags & FLAG_REPARSE) != 0u32 }
 
-pub fn ScanTree.new(root_path: str, root_name: str) -> ScanTree {
-    let names: std.bytes.Bytes = std.bytes.Bytes.with_capacity(4096u64)
-    let nodes: Vec<Node> = Vec.with_capacity<Node>(64u64)
-    let errors: Vec<ScanError> = []
-    let t = ScanTree { root: 0u32, root_path: root_path.clone(), nodes, names, errors }
-    let _ = name_len_of(root_name)
-    t
-}
-
-priv fn name_len_of(s: str) -> u32 { s.len().to_u32() }
-
 /// Creates a root tree with the root node already present.
 pub fn tree_new(root_path: str, root_name: str) -> ScanTree {
     let names: std.bytes.Bytes = std.bytes.Bytes.with_capacity(4096u64)

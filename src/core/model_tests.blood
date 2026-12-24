@@ -40,7 +40,6 @@ test "sorted_children orders by metric and name" {
 
 test "path_of rebuilds nested paths and root paths" {
     let t = sample_tree()
-    let a = t.children(0u32)
     let root_txt: u32 = 3u32
     assert t.path_of(0u32) == "C:\\data"
     assert t.path_of(root_txt) == "C:\\data\\root.txt"

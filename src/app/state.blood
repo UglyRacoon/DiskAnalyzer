@@ -1,0 +1,443 @@
+namespace diskanalyzer
+
+pub const RIGHT_W: f32 = 464.0
+pub const MAP_W: f32 = 432.0
+pub const MAP_H: f32 = 260.0
+pub const ROW_H: f32 = 34.0
+pub const MAX_ROWS: u64 = 300u64
+pub const MAP_MAX_ITEMS: u64 = 36u64
+
+@derive(Copy, Eq)
+pub enum Metric { Allocated, Logical }
+
+@derive(Copy, Eq)
+pub enum SortMode { SizeDesc, NameAsc, ItemsDesc }
+
+@derive(Copy, Eq)
+pub enum Overlay { None, Browser, Errors }
+
+pub enum Msg {
+    SetPath { value: str }
+    StartScan
+    ScanDrive { index: u32 }
+    ScanTick
+    CancelScan
+    Select { id: u32 }
+    EnterDir { id: u32 }
+    OpenSelected
+    JumpTo { id: u32 }
+    GoUp
+    SetMetric { metric: Metric }
+    CycleSort
+    Rescan
+    OpenBrowser
+    BrowserUp
+    BrowserDrive { index: u32 }
+    BrowserOpen { index: u32 }
+    BrowserChoose
+    BrowserCancel
+    ShowErrors
+    CloseOverlay
+    ToggleTheme
+    RevealSelected
+    MapClick { x: f32, y: f32 }
+}
+
+pub struct AppState {
+    pub job: ScanJob
+    pub drives: Vec<str>
+    pub path_input: str
+    pub last_path: str = ""
+    pub status_msg: str = ""
+    pub overlay: Overlay = Overlay.None
+    pub theme_dark: bool = true
+    pub metric: Metric = Metric.Allocated
+    pub sort: SortMode = SortMode.SizeDesc
+    pub current: u32 = 0u32
+    pub selected: u32 = NONE
+    pub rows: Vec<u32>
+    pub children_total: u64 = 0u64
+    pub crumbs: Vec<u32>
+    pub map_rects: Vec<TMapRect>
+    pub map_ids: Vec<u32>
+    pub cat_totals: [u64; 8] = [0u64; 8]
+    pub cat_order: Vec<u8>
+    pub current_total: u64 = 0u64
+    pub browser_path: str = ""
+    pub browser_dirs: Vec<str>
+    pub browser_error: str = ""
+}
+
+pub fn empty_job() -> ScanJob {
+    ScanJob { phase: .Cancelled, tree: tree_new("", ""), queue: [], seen: IdSet.new() }
+}
+
+pub fn new_state(drives: Vec<str>, start_path: str) -> AppState {
+    let rows: Vec<u32> = []
+    let crumbs: Vec<u32> = []
+    let map_rects: Vec<TMapRect> = []
+    let map_ids: Vec<u32> = []
+    let cat_order: Vec<u8> = []
+    let browser_dirs: Vec<str> = []
+    AppState {
+        job: empty_job(), drives: drives.clone(), path_input: start_path.clone(), last_path: start_path.clone(),
+        rows, crumbs, map_rects, map_ids, cat_order, browser_dirs,
+    }
+}
+
+pub fn metric_is_allocated(m: Metric) -> bool {
+    m is .Allocated
+}
+
+pub fn sort_label(s: SortMode) -> str {
+    match s {
+        .SizeDesc => "По размеру ↓",
+        .NameAsc => "По имени ↑",
+        .ItemsDesc => "По элементам ↓",
+    }
+}
+
+pub fn metric_label(m: Metric) -> str {
+    match m {
+        .Allocated => "На диске",
+        .Logical => "Размер файлов",
+    }
+}
+
+pub fn sort_names(mut names: Vec<str>) {
+    let i: u64 = 1u64
+    while i < names.len() {
+        let key: str = names[i].clone()
+        let j: u64 = i
+        let mut_j: u64 = j
+        while mut_j > 0u64 && cmp_names_ci(names[mut_j - 1u64], key) == .Greater {
+            names[mut_j] = names[mut_j - 1u64].clone()
+            mut_j -= 1u64
+        }
+        names[mut_j] = key
+        i += 1u64
+    }
+}
+
+pub fn list_subdirs(path: str) -> Option<Vec<str>> needs { std.sys.Fs } {
+    try {
+        let entries = std.sys.Fs.list(path)?
+        let names: Vec<str> = []
+        for e in move entries {
+            if e.kind is std.sys.FileKind.Dir { names.push(e.name) }
+        }
+        sort_names(mut names)
+        .Some(names)
+    } catch { std.sys.IoError { .. } => .None }
+}
+
+pub fn reveal_in_explorer(target: str, is_dir: bool) -> bool needs { std.sys.Process } {
+    let folder: str = if is_dir { target.clone() } else { path_parent(target.clone()) ?? target.clone() }
+    try {
+        let cmd = std.sys.command("explorer.exe")
+        std.sys.arg(mut cmd, folder)
+        cmd.stdout = .Null
+        cmd.stderr = .Null
+        cmd.timeout_ns = 4_000_000_000u64
+        let _ = std.sys.run_bytes(cmd, 1024u64)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn rebuild_view(mut s: AppState) {
+    let alloc: bool = s.metric is .Allocated
+    let tree: ScanTree = s.job.tree
+    let nnodes: u32 = tree.nodes.len().to_u32()
+    if s.selected != NONE && s.selected >= nnodes { s.selected = NONE }
+    if s.current == NONE || s.current >= nnodes || !is_dir_node(tree.nodes[s.current]) {
+        s.current = tree.root
+    }
+    if s.current >= nnodes { s.current = 0u32 }
+    let all: Vec<u32> = tree.sorted_children(s.current, alloc, s.sort is .NameAsc)
+    if s.sort is .ItemsDesc && all.len() > 1u64 {
+        all.sort_by(|a: u32, b: u32| -> std.Ordering {
+            let ia: u64 = tree.nodes[a].files_total + tree.nodes[a].dirs_total
+            let ib: u64 = tree.nodes[b].files_total + tree.nodes[b].dirs_total
+            if ia > ib { return .Less }
+            if ia < ib { return .Greater }
+            cmp_names_ci(tree.name(a), tree.name(b))
+        })
+    }
+    s.children_total = all.len()
+    let rows: Vec<u32> = Vec.with_capacity<u32>(if all.len() > MAX_ROWS { MAX_ROWS } else { all.len() })
+    let rn: u64 = if all.len() > MAX_ROWS { MAX_ROWS } else { all.len() }
+    for i in 0..rn { rows.push(all[i]) }
+    s.rows = rows
+    let crumbs: Vec<u32> = Vec.with_capacity<u32>(16u64)
+    let mut_cur: u32 = s.current
+    while mut_cur != NONE {
+        crumbs.push(mut_cur)
+        if mut_cur == tree.root { break }
+        mut_cur = tree.nodes[mut_cur].parent
+    }
+    let ordered: Vec<u32> = Vec.with_capacity<u32>(crumbs.len())
+    let ci: u64 = 0u64
+    while ci < crumbs.len() { ordered.push(crumbs[crumbs.len() - 1u64 - ci]); ci += 1u64 }
+    s.crumbs = ordered
+    let ids: Vec<u32> = []
+    let weights: Vec<u64> = []
+    let topn: u64 = if all.len() > MAP_MAX_ITEMS - 1u64 { MAP_MAX_ITEMS - 1u64 } else { all.len() }
+    let rest: u64 = 0u64
+    for i in 0..topn {
+        let w: u64 = metric_total(tree.nodes[all[i]], alloc)
+        if w > 0u64 {
+            ids.push(all[i])
+            weights.push(w)
+        }
+    }
+    for i in topn..all.len() {
+        rest += metric_total(tree.nodes[all[i]], alloc)
+    }
+    if rest > 0u64 {
+        ids.push(NONE)
+        weights.push(rest)
+    }
+    s.map_rects = layout_weights(weights.view_of(), MAP_W, MAP_H, 2.0)
+    s.map_ids = ids
+    s.cat_totals = tree.category_totals(s.current, alloc)
+    let order: Vec<u8> = []
+    for c in 0u8..8u8 {
+        let v: u64 = s.cat_totals[c]
+        if v == 0u64 { continue }
+        let pos: u64 = order.len()
+        let mut_pos: u64 = pos
+        while mut_pos > 0u64 {
+            let prev: u8 = order[mut_pos - 1u64]
+            if s.cat_totals[prev] >= v { break }
+            mut_pos -= 1u64
+        }
+        order.push(c)
+        if mut_pos < pos {
+            let k: u64 = pos
+            let mut_k: u64 = k
+            while mut_k > mut_pos {
+                order[mut_k] = order[mut_k - 1u64]
+                mut_k -= 1u64
+            }
+            order[mut_pos] = c
+        }
+    }
+    s.cat_order = order
+    s.current_total = metric_total(tree.nodes[s.current], alloc)
+}
+
+pub fn select_first_row(mut s: AppState) {
+    if s.rows.len() > 0u64 { s.selected = s.rows[0u64] } else { s.selected = NONE }
+}
+
+pub fn enter_dir(mut s: AppState, id: u32) -> bool {
+    let tree: ScanTree = s.job.tree
+    if id == NONE || id >= tree.nodes.len().to_u32() { return false }
+    let n: Node = tree.nodes[id]
+    if !is_dir_node(n) || is_reparse_node(n) || (n.flags & FLAG_ERROR) != 0u32 { return false }
+    s.current = id
+    s.selected = NONE
+    rebuild_view(mut s)
+    select_first_row(mut s)
+    true
+}
+
+pub fn jump_to(mut s: AppState, id: u32) {
+    let tree: ScanTree = s.job.tree
+    if id >= tree.nodes.len().to_u32() || !is_dir_node(tree.nodes[id]) { return }
+    s.current = id
+    s.selected = NONE
+    rebuild_view(mut s)
+    select_first_row(mut s)
+}
+
+pub fn go_up(mut s: AppState) -> bool {
+    let tree: ScanTree = s.job.tree
+    if s.current == tree.root || s.current >= tree.nodes.len().to_u32() { return false }
+    let old: u32 = s.current
+    s.current = tree.nodes[old].parent
+    s.selected = old
+    rebuild_view(mut s)
+    true
+}
+
+pub fn load_browser_dir(mut s: AppState) needs { std.sys.Fs } {
+    match list_subdirs(s.browser_path.clone()) {
+        .Some(names) => { s.browser_dirs = names; s.browser_error = "" }
+        .None => {
+            s.browser_dirs = []
+            s.browser_error = "Не удалось прочитать содержимое папки"
+        }
+    }
+}
+
+pub fn open_browser(mut s: AppState) needs { std.sys.Fs } {
+    s.overlay = Overlay.Browser
+    let mut_path: str = ""
+    if s.job.phase is .Done && s.job.tree.root_path.len() > 0u64 {
+        mut_path = s.job.tree.root_path.clone()
+    } else {
+        let p: str = normalize_root(s.path_input.clone())
+        if p.len() > 0u64 { mut_path = p }
+    }
+    if mut_path.len() == 0u64 && s.drives.len() > 0u64 { mut_path = s.drives[0u64].clone() }
+    s.browser_path = mut_path
+    load_browser_dir(mut s)
+}
+
+priv fn begin_scan(mut s: AppState, mut cmds: ui.Cmds<Msg>) needs { Kernel32, std.sys.Clock } {
+    let raw: str = if s.path_input.trim().len() > 0u64 { s.path_input.clone() } else { s.last_path.clone() }
+    let now: u64 = std.sys.Clock.now()
+    let job = scan_start(raw, now)
+    if job.phase is .Failed {
+        s.status_msg = job.fail_msg.clone()
+        s.job = job
+        s.rows = []
+        s.crumbs = []
+        s.map_rects = []
+        s.map_ids = []
+        s.cat_order = []
+        s.cat_totals = [0u64; 8]
+        s.selected = NONE
+        s.current = 0u32
+        s.children_total = 0u64
+        s.current_total = 0u64
+        s.overlay = Overlay.None
+        return
+    }
+    s.job = job
+    s.last_path = s.job.tree.root_path.clone()
+    s.path_input = s.last_path.clone()
+    s.status_msg = ""
+    s.overlay = Overlay.None
+    s.current = 0u32
+    s.selected = NONE
+    s.rows = []
+    s.crumbs = []
+    s.map_rects = []
+    s.map_ids = []
+    s.cat_order = []
+    s.cat_totals = [0u64; 8]
+    s.children_total = 0u64
+    s.current_total = 0u64
+    cmds.after(std.time.millis(1), Msg.ScanTick)
+}
+
+pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Kernel32, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    match msg {
+        .SetPath { value } => { s.path_input = value }
+        .StartScan => { begin_scan(mut s, mut cmds) }
+        .ScanDrive { index } => {
+            if s.job.phase is .Running { return }
+            if index < s.drives.len().to_u32() {
+                s.path_input = s.drives[index.to_u64()].clone()
+                begin_scan(mut s, mut cmds)
+            }
+        }
+        .Rescan => {
+            if s.job.phase is .Running { return }
+            if s.last_path.len() > 0u64 { s.path_input = s.last_path.clone() }
+            begin_scan(mut s, mut cmds)
+        }
+        .ScanTick => {
+            if s.job.phase != .Running { return }
+            let more: bool = scan_step(mut s.job, TICK_BATCHES, std.sys.Clock.now())
+            if more {
+                cmds.after(std.time.millis(1), Msg.ScanTick)
+            } else if s.job.phase is .Done {
+                s.current = s.job.tree.root
+                s.selected = NONE
+                rebuild_view(mut s)
+                select_first_row(mut s)
+            }
+        }
+        .CancelScan => {
+            if s.job.phase is .Running {
+                scan_cancel(mut s.job)
+                s.overlay = Overlay.None
+                let _ = s
+            }
+        }
+        .Select { id } => {
+            let tree: ScanTree = s.job.tree
+            s.status_msg = ""
+            if id < tree.nodes.len().to_u32() { s.selected = id }
+        }
+        .EnterDir { id } => { let _ = enter_dir(mut s, id) }
+        .OpenSelected => { let _ = enter_dir(mut s, s.selected) }
+        .JumpTo { id } => { jump_to(mut s, id) }
+        .GoUp => { let _ = go_up(mut s) }
+        .SetMetric { metric } => {
+            s.metric = metric
+            rebuild_view(mut s)
+        }
+        .CycleSort => {
+            s.sort = match s.sort {
+                .SizeDesc => SortMode.NameAsc,
+                .NameAsc => SortMode.ItemsDesc,
+                .ItemsDesc => SortMode.SizeDesc,
+            }
+            rebuild_view(mut s)
+        }
+        .OpenBrowser => { open_browser(mut s) }
+        .BrowserUp => {
+            match path_parent(s.browser_path.clone()) {
+                .Some(p) => { s.browser_path = p; load_browser_dir(mut s) }
+                .None => {}
+            }
+        }
+        .BrowserDrive { index } => {
+            if index < s.drives.len().to_u32() {
+                s.browser_path = s.drives[index.to_u64()].clone()
+                load_browser_dir(mut s)
+            }
+        }
+        .BrowserOpen { index } => {
+            if index < s.browser_dirs.len().to_u32() {
+                s.browser_path = join_path(s.browser_path.clone(), s.browser_dirs[index.to_u64()].clone())
+                load_browser_dir(mut s)
+            }
+        }
+        .BrowserChoose => {
+            if s.browser_path.len() > 0u64 {
+                s.path_input = s.browser_path.clone()
+                s.overlay = Overlay.None
+                begin_scan(mut s, mut cmds)
+            }
+        }
+        .BrowserCancel => { s.overlay = Overlay.None }
+        .CloseOverlay => {
+            if s.overlay != Overlay.None {
+                s.overlay = Overlay.None
+            } else if s.job.phase is .Running {
+                scan_cancel(mut s.job)
+            }
+        }
+        .ShowErrors => { if s.job.tree.errors.len() > 0u64 { s.overlay = Overlay.Errors } }
+        .ToggleTheme => { s.theme_dark = !s.theme_dark }
+        .RevealSelected => {
+            let tree: ScanTree = s.job.tree
+            let id: u32 = if s.selected != NONE { s.selected } else { s.current }
+            if id < tree.nodes.len().to_u32() && tree.root_path.len() > 0u64 {
+                let path: str = tree.path_of(id)
+                if reveal_in_explorer(path, is_dir_node(tree.nodes[id])) {
+                    s.status_msg = ""
+                } else {
+                    s.status_msg = "Не удалось открыть Проводник"
+                }
+            }
+        }
+        .MapClick { x, y } => {
+            match hit_rect(s.map_rects.view_of(), x, y) {
+                .Some(ix) => {
+                    let i: u64 = ix.to_u64()
+                    if i < s.map_ids.len() {
+                        let id: u32 = s.map_ids[i]
+                        if id != NONE { s.selected = id }
+                    }
+                }
+                .None => {}
+            }
+        }
+    }
+}
