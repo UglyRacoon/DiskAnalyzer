@@ -12,7 +12,8 @@ Package {
         windows: Link {
             c_sources: ["src/scan/win_fileops.c"]
             c_flags: ["-std=c23", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-DUNICODE", "-D_UNICODE", "-DCOBJMACROS", "-Wall", "-Wextra"]
-            libs: ["shell32", "ole32", "uuid"]
+            libs: ["shell32", "ole32", "uuid", "dwmapi", "disk_analyzer"]
+            lib_dirs: ["assets"]
         }
     }
     deps: [

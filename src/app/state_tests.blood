@@ -691,3 +691,157 @@ test "map hover tracks the tile under the cursor and clears on leave" {
         assert mut_s.map_hover == NONE
     }
 }
+
+test "Escape returns from results to home, preserves the scan and closes overlays first" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
+        let td = std.r#test.TempDir.with_prefix("da_home")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.write_text(join_path(root.clone(), "one.txt"), "hello")?
+        let mut_s = scanned_state(root.clone())
+        let selected0: u32 = mut_s.selected
+        let c0 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.CloseOverlay, mut c0)
+        assert mut_s.show_home
+        assert mut_s.job.phase is .Done
+        assert mut_s.selected == selected0
+        let c1 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.ResumeResults, mut c1)
+        assert !mut_s.show_home
+        let c2 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.AskDelete, mut c2)
+        assert mut_s.overlay is Overlay.Delete && !mut_s.show_home
+        let c3 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.CloseOverlay, mut c3)
+        assert mut_s.overlay is Overlay.None && !mut_s.show_home
+        let c4 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.CloseOverlay, mut c4)
+        assert mut_s.show_home
+        let c5 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.GoHome, mut c5)
+        assert mut_s.show_home
+    }
+}
+
+test "MapClick enters a folder tile and selects a file tile" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
+        let td = std.r#test.TempDir.with_prefix("da_mapclick")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "sub"))?
+        std.sys.write_text(join_path(root.clone(), "sub\\big.bin"), "x".repeat(5000u64))?
+        std.sys.write_text(join_path(root.clone(), "z.txt"), "z".repeat(2000u64))?
+        let mut_s = scanned_state(root.clone())
+        let t: ScanTree = mut_s.job.tree
+        let sub_id = child_by_name(t, 0u32, "sub")
+        let file_id = child_by_name(t, 0u32, "z.txt")
+        assert sub_id != NONE && file_id != NONE
+        assert mut_s.map_ids[0u64] == sub_id
+        let mut_si: u64 = 0u64
+        while mut_si < mut_s.map_rects.len() {
+            if mut_s.map_rects[mut_si].id == 0u32 { break }
+            mut_si += 1u64
+        }
+        let sub_rect: TMapRect = mut_s.map_rects[mut_si]
+        let c0 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.MapClick { x: sub_rect.x + 3.0, y: sub_rect.y + 3.0 }, mut c0)
+        assert mut_s.current == sub_id
+        assert mut_s.job.tree.name(mut_s.selected) == "big.bin"
+        let c1 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.GoUp, mut c1)
+        assert mut_s.current == 0u32
+        let fi: u64 = 0u64
+        let mut_fi: u64 = fi
+        while mut_fi < mut_s.map_ids.len() {
+            if mut_s.map_ids[mut_fi] == file_id { break }
+            mut_fi += 1u64
+        }
+        assert mut_fi < mut_s.map_ids.len()
+        let ri: u64 = 0u64
+        let mut_ri: u64 = ri
+        while mut_ri < mut_s.map_rects.len() {
+            if mut_s.map_rects[mut_ri].id.to_u64() == mut_fi { break }
+            mut_ri += 1u64
+        }
+        assert mut_ri < mut_s.map_rects.len()
+        let file_rect: TMapRect = mut_s.map_rects[mut_ri]
+        assert mut_s.map_ids.len() == 2u64
+        assert mut_s.map_rects.len() == 2u64
+        assert mut_s.map_ids[1u64] == file_id
+        assert file_rect.w > 10.0 && file_rect.h > 10.0
+        assert file_rect.x + 2.0 < 432.0 && file_rect.y + 2.0 < 252.0
+        let hit_opt = hit_rect(mut_s.map_rects.view_of(), file_rect.x + 2.0, file_rect.y + 2.0)
+        assert hit_opt is .Some
+        match hit_opt {
+            .Some(v) => assert v == 1u32
+            .None => assert false
+        }
+        let c2 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.MapClick { x: file_rect.x + 2.0, y: file_rect.y + 2.0 }, mut c2)
+        assert mut_s.selected == file_id
+        assert mut_s.current == 0u32
+    }
+}
+
+test "double click on a folder row enters it" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
+        let td = std.r#test.TempDir.with_prefix("da_dblclick")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "sub"))?
+        std.sys.write_text(join_path(root.clone(), "sub\\big.bin"), "x".repeat(5000u64))?
+        std.sys.write_text(join_path(root.clone(), "z.txt"), "z".repeat(10u64))?
+        let mut_s = scanned_state(root.clone())
+        let w = ui.Scene.open<Msg>(128u64, 1200.0, 780.0)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(mut_s, mut sh, ui.OutlineText {}, draw_app)
+        w.input_with(mut mut_s, .Down { x: 220.0, y: 304.0 }, draw_app, |mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>| -> ui.Cmds<Msg> {
+            update(mut s, move msg, mut cmds)
+            cmds
+        })
+        w.input_with(mut mut_s, .Up { x: 220.0, y: 304.0 }, draw_app, |mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>| -> ui.Cmds<Msg> {
+            update(mut s, move msg, mut cmds)
+            cmds
+        })
+        assert mut_s.current == 0u32
+        assert mut_s.job.tree.name(mut_s.selected) == "sub"
+        w.input_with(mut mut_s, .Down { x: 220.0, y: 304.0 }, draw_app, |mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>| -> ui.Cmds<Msg> {
+            update(mut s, move msg, mut cmds)
+            cmds
+        })
+        w.input_with(mut mut_s, .Up { x: 220.0, y: 304.0 }, draw_app, |mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>| -> ui.Cmds<Msg> {
+            update(mut s, move msg, mut cmds)
+            cmds
+        })
+        assert mut_s.current != 0u32
+        assert mut_s.job.tree.name(mut_s.current) == "sub"
+    }
+}
+
+test "OpenRow opens a file through FileActions and reports failures" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
+        let td = std.r#test.TempDir.with_prefix("da_openrow")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.write_text(join_path(root.clone(), "ok.txt"), "abc")?
+        std.sys.write_text(join_path(root.clone(), "fail_open.txt"), "abcd")?
+        let mut_s = scanned_state(root.clone())
+        let t: ScanTree = mut_s.job.tree
+        let ok_id = child_by_name(t, 0u32, "ok.txt")
+        let fail_id = child_by_name(t, 0u32, "fail_open.txt")
+        assert ok_id != NONE && fail_id != NONE
+        let c0 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.OpenRow { id: ok_id }, mut c0)
+        assert mut_s.selected == ok_id && mut_s.current == 0u32
+        assert mut_s.toast_msg.len() == 0u64
+        let c1 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.OpenRow { id: fail_id }, mut c1)
+        assert mut_s.selected == fail_id
+        assert mut_s.toast_msg.contains("Не удалось открыть")
+    }
+}

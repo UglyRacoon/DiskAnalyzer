@@ -7,6 +7,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.F
             .Some(code) => return code,
             .None => {
                 provide { ui.WindowHost, FileOpsSys, FileActions.Live } {
+                    let _ = FileOpsSys.init_app_id()
+                    let _ = FileOpsSys.hide_console()
                     let drives: Vec<str> = logical_drives()
                     let start: str = std.sys.Env.var("USERPROFILE") ?? "C:\\"
                     let init = new_state(drives, start)
@@ -20,10 +22,12 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.F
                     let cont: bool = true
                     let st = init
                     while cont {
-                        cont = r.next(mut st, |_s, mut sh| {
+                        cont = r.next(mut st, |s, mut sh| {
                             sh.window(ui.app.MAIN, "Disk Analyzer", 1200.0, 780.0)
+                            let _ = FileOpsSys.window_chrome(if s.theme_dark { 1i32 } else { 0i32 })
                         }, |_w, s, mut v| {
                             draw_app(s, mut v)
+                            let _ = FileOpsSys.window_chrome(if s.theme_dark { 1i32 } else { 0i32 })
                         }, |mut s, move msg, mut cmds| {
                             update(mut s, move msg, mut cmds)
                         })

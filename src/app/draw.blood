@@ -142,32 +142,32 @@ priv fn btn_style(mut v: ui.View<Msg>, p: Pal, kind: u8, disabled: bool, small: 
         bg: .Some(bg), hover_bg: .Some(hov), pressed_bg: .Some(prs), color: .Some(fg),
         border_w: bw, border: .Some(bcol), radius, pad,
         font: ui.Font.aligned(pt, FACE_MONO_UI, ui.TextAlign.Center),
+        text_align: .Some(ui.TextAlign.Center),
         opacity: if disabled { 0.45 } else { 1.0 },
     })
+}
+
+priv fn btn_fg(p: Pal, kind: u8, disabled: bool) -> ui.Color {
+    if disabled { p.subtle } else if kind == 0u8 { p.on_accent } else if kind == 3u8 { p.danger } else if kind == 4u8 { p.hot } else { p.text }
 }
 
 priv fn draw_btn(mut v: ui.View<Msg>, p: Pal, key: str, label: str, kind: u8, disabled: bool, w_pt: f32, h_pt: f32, msg: Msg) {
     let w: ui.Sizing = if w_pt > 0.0 { .Fixed { pt: w_pt } } else { .Hug }
     let stl = btn_style(mut v, p, kind, disabled, false)
-    if disabled {
-        v.row(key, ui.Box { w, h: .Fixed { pt: h_pt }, align: .Center, style: stl }) { mut v =>
-            let ls = st(mut v, p.subtle, f_mono_c(10.8))
-            v.text("lbl", label, ls)
-        }
-    } else {
-        v.button_box(key, label, w, .Fixed { pt: h_pt }, stl, msg.clone())
+    let ls = st(mut v, btn_fg(p, kind, disabled), f_mono_c(10.8))
+    v.row(key, ui.Box { w, h: .Fixed { pt: h_pt }, align: .Center, justify: .Center, style: stl }) { mut v =>
+        if !disabled { v.on_click(msg.clone()) }
+        v.text("lbl", label, ls)
     }
 }
 
 priv fn chip(mut v: ui.View<Msg>, p: Pal, key: str, label: str, active: bool, disabled: bool, msg: Msg) {
-    let stl = btn_style(mut v, p, if active { 4u8 } else { 2u8 }, disabled, true)
-    if disabled {
-        v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, style: stl }) { mut v =>
-            let ls = st(mut v, p.subtle, f_mono_c(9.8))
-            v.text("lbl", label, ls)
-        }
-    } else {
-        v.button_box(key, label, .Hug, .Fixed { pt: 28.0 }, stl, msg.clone())
+    let kind: u8 = if active { 4u8 } else { 2u8 }
+    let stl = btn_style(mut v, p, kind, disabled, true)
+    let ls = st(mut v, btn_fg(p, kind, disabled), f_mono_c(9.8))
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, style: stl }) { mut v =>
+        if !disabled { v.on_click(msg.clone()) }
+        v.text("lbl", label, ls)
     }
 }
 
@@ -214,7 +214,7 @@ pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
             if s.job.phase is .Running {
                 draw_progress(mut v, s, p)
                 draw_scanning(mut v, s, p)
-            } else if s.job.phase is .Done {
+            } else if s.job.phase is .Done && !s.show_home {
                 draw_summary(mut v, s, p)
                 draw_content(mut v, s, p)
             } else {
@@ -376,12 +376,17 @@ priv fn start_drive_card(mut v: ui.View<Msg>, s: AppState, p: Pal, i: u64, card_
 
 priv fn draw_start(mut v: ui.View<Msg>, s: AppState, p: Pal) {
     v.col("start", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(44.0, 34.0), gap: 12.0 }) { mut v =>
-        tag_row(mut v, p, "tag", "// 000 · READY TO SCAN", p.hot)
+        let has_results: bool = s.job.phase is .Done
+        tag_row(mut v, p, "tag", if has_results { "// 000 · ГЛАВНЫЙ ЭКРАН · РЕЗУЛЬТАТЫ СКАНА СОХРАНЕНЫ" } else { "// 000 · READY TO SCAN" }, p.hot)
         v.row("hero", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center }) { mut v =>
             let bar = v.style(ui.Style { bg: .Some(p.blood) })
             v.rect("bar", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 50.0 }, style: bar })
             let hs = st(mut v, p.strong, f_disp(46.0))
             v.text("title", "ЧТО СЪЕДАЕТ ДИСК?", hs)
+            if has_results {
+                v.space()
+                chip(mut v, p, "resume", "ВЕРНУТЬСЯ К РЕЗУЛЬТАТАМ", false, false, Msg.ResumeResults)
+            }
         }
         let sub = st(mut v, p.muted, f_body(13.5, ui.FACE_REGULAR))
         v.text("sub", "Выберите диск или папку. Покажу крупнейшие объекты, карту пространства и типы файлов. Скан только читает данные, удаление — только по вашему подтверждению.", sub)
@@ -412,7 +417,7 @@ priv fn draw_start(mut v: ui.View<Msg>, s: AppState, p: Pal) {
             hairline(mut v, p, "hl")
         }
         v.row("pick", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
-            draw_btn(mut v, p, "pick_btn", "ОБЗОР ПАПОК…", 0u8, false, 0.0, 40.0, Msg.OpenBrowser)
+            draw_btn(mut v, p, "pick_btn", "ОБЗОР ПАПОК…", 0u8, false, 190.0, 40.0, Msg.OpenBrowser)
             let hint = st(mut v, p.muted, f_mono(10.0))
             v.text("hint", "ИЛИ ВВЕДИТЕ ПУТЬ В СТРОКЕ СВЕРХУ И НАЖМИТЕ «СКАНИРОВАТЬ»", hint)
         }
@@ -463,6 +468,7 @@ priv fn draw_summary(mut v: ui.View<Msg>, s: AppState, p: Pal) {
         summary_errors(mut v, s, p, t.errors.len())
         stat_block(mut v, p, format_duration(ms), "ВРЕМЯ СКАНА")
         v.space()
+        draw_btn(mut v, p, "home", "НА ГЛАВНУЮ", 1u8, false, 0.0, 34.0, Msg.GoHome)
         draw_btn(mut v, p, "rescan", "ПОВТОРИТЬ", 1u8, s.job.phase is .Running, 0.0, 34.0, Msg.Rescan)
     }
     hairline(mut v, p, "sumsep")
@@ -593,7 +599,6 @@ priv fn draw_row(mut v: ui.View<Msg>, s: AppState, p: Pal, id: u32, index: u64) 
     let tr_st = v.style(ui.Style { bg: .Some(p.track), radius: 2.0, clip_children: true })
     let fl_st = v.style(ui.Style { bg: .Some(if sel { p.hot } else { p.blood }), radius: 2.0 })
     v.row_ix(index, ui.Box { w: .Fill, h: .Fixed { pt: ROW_H }, gap: 6.0, align: .Center, style: row_st }) { mut v =>
-        v.on_click(Msg.Select { id })
         v.on_key(ui.KeyIn.Enter, ui.Mods {}, Msg.OpenSelected)
         v.on_key(ui.KeyIn.Delete, ui.Mods {}, Msg.AskDelete)
         v.rect("rail", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fill, style: rail_st })
@@ -611,6 +616,14 @@ priv fn draw_row(mut v: ui.View<Msg>, s: AppState, p: Pal, id: u32, index: u64) 
         }
         v.text_box("items", items, .Fixed { pt: 56.0 }, .Hug, it_st)
     }
+    v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> {
+        match e.kind {
+            .Down { button: .Left, clicks } => {
+                if clicks >= 2u32 { .Send(Msg.OpenRow { id }) } else { .Send(Msg.Select { id }) }
+            }
+            _ => .Pass,
+        }
+    })
 }
 
 priv fn row_badges(n: Node) -> str {
@@ -698,7 +711,9 @@ priv fn draw_right_panel(mut v: ui.View<Msg>, s: AppState, p: Pal) {
         if hh != NONE && hh < t.nodes.len().to_u32() {
             let hn: Node = t.nodes[hh]
             let hval: u64 = metric_total(hn, alloc)
-            let txt: str = "${t.name(hh)} · ${format_size(hval)} · ${format_percent(hval, s.current_total)}"
+            let can_enter: bool = is_dir_node(hn) && !is_reparse_node(hn) && (hn.flags & FLAG_ERROR) == 0u32
+            let act: str = if can_enter { "КЛИК — ВОЙТИ" } else { "КЛИК — ВЫБРАТЬ" }
+            let txt: str = "${t.name(hh)} · ${format_size(hval)} · ${format_percent(hval, s.current_total)} · ${act}"
             let hst = st(mut v, p.rose, f_mono(9.8))
             v.row("map_hint", ui.Box { w: .Fill, h: .Fixed { pt: 20.0 }, gap: 6.0, align: .Center }) { mut v =>
                 v.text_box("h", txt, .Fill, .Hug, hst)
@@ -706,7 +721,7 @@ priv fn draw_right_panel(mut v: ui.View<Msg>, s: AppState, p: Pal) {
         } else {
             let hst = st(mut v, p.subtle, f_mono(9.2))
             v.row("map_hint", ui.Box { w: .Fill, h: .Fixed { pt: 20.0 }, align: .Center }) { mut v =>
-                v.text("h", "КЛИК — ВЫБРАТЬ · НАВЕДЕНИЕ — ПОДСКАЗКА", hst)
+                v.text("h", "КЛИК ПО ПАПКЕ — ВОЙТИ · ПО ФАЙЛУ — ВЫБРАТЬ", hst)
             }
         }
         hairline(mut v, p, "rsep")
@@ -765,7 +780,7 @@ priv fn draw_footer(mut v: ui.View<Msg>, s: AppState, p: Pal) {
         hairline(mut v, p, "fsep")
         v.row("footer", ui.Box { w: .Fill, h: .Fixed { pt: 54.0 }, gap: 10.0, align: .Center, pad: ui.Insets.xy(20.0, 7.0), style: stl }) { mut v =>
             let t: ScanTree = s.job.tree
-            let has_sel: bool = s.selected != NONE && s.selected < t.nodes.len().to_u32() && t.root_path.len() > 0u64 && s.job.phase is .Done
+            let has_sel: bool = s.selected != NONE && s.selected < t.nodes.len().to_u32() && t.root_path.len() > 0u64 && s.job.phase is .Done && !s.show_home
             if has_sel {
                 let n: Node = t.nodes[s.selected]
                 let alloc: bool = s.metric is .Allocated
@@ -794,7 +809,7 @@ priv fn draw_footer(mut v: ui.View<Msg>, s: AppState, p: Pal) {
                 v.text("hint", "ВЫБЕРИТЕ СТРОКУ ИЛИ ПЛИТКУ КАРТЫ", hint)
                 v.space()
                 let keys = st(mut v, p.subtle, f_mono(9.2))
-                v.text("keys", "ENTER ОТКРЫТЬ · DEL УДАЛИТЬ · F5 ПОВТОР · CTRL+O ОБЗОР · ESC НАЗАД", keys)
+                v.text("keys", "ENTER / 2×КЛИК ОТКРЫТЬ · DEL УДАЛИТЬ · F5 ПОВТОР · CTRL+O ОБЗОР · ESC НА ГЛАВНУЮ", keys)
             }
         }
     }

@@ -3,6 +3,7 @@
 *.dll
 *.pdb
 *.lib
+!assets/disk_analyzer.lib
 *.exp
 *.o
 *.obj

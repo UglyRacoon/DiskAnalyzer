@@ -15,6 +15,9 @@ pub extern service FileOpsSys {
     fn open_path(path: [u8]) -> i32 = "da_fileops_open_path"
     fn reveal(path: [u8]) -> i32 = "da_fileops_reveal"
     fn drive_info(root: [u8], mut out: DriveInfoRaw) -> i32 = "da_fileops_drive_info"
+    fn init_app_id() -> i32 = "da_fileops_init_app_id"
+    fn hide_console() -> i32 = "da_fileops_hide_console"
+    fn window_chrome(dark: i32) -> i32 = "da_fileops_window_chrome"
 }
 
 pub struct DriveInfo {

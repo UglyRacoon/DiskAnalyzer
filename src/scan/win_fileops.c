@@ -5,8 +5,23 @@
 #include <shobjidl_core.h>
 #include <shlobj.h>
 #include <shellapi.h>
+#include <dwmapi.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
+
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
+#define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+#ifndef DWMWA_BORDER_COLOR
+#define DWMWA_BORDER_COLOR 34
+#endif
+#ifndef DWMWA_CAPTION_COLOR
+#define DWMWA_CAPTION_COLOR 35
+#endif
+#ifndef DWMWA_TEXT_COLOR
+#define DWMWA_TEXT_COLOR 36
+#endif
 
 typedef struct DaDriveInfo {
     uint32_t kind;
@@ -167,4 +182,185 @@ __declspec(dllexport) int32_t da_fileops_drive_info(const uint8_t *root, size_t 
         if (m > 1) out->label_len = (uint32_t)(m - 1);
     }
     return DA_OK;
+}
+
+// ---------------------------------------------------------------------------
+// GUI chrome helpers: hide the app's own console, colour the native title bar
+// to match the Obsidian / Paper palette, hide the title-bar icon and install a
+// Blood-red diamond as the taskbar / Alt-Tab icon.
+// ---------------------------------------------------------------------------
+
+__declspec(dllexport) int32_t da_fileops_init_app_id(void) {
+    return SUCCEEDED(SetCurrentProcessExplicitAppUserModelID(L"UglyRacoon.DiskAnalyzer.BloodInstrument")) ? 1 : 0;
+}
+
+__declspec(dllexport) int32_t da_fileops_hide_console(void) {
+    HWND hwnd = GetConsoleWindow();
+    if (hwnd == NULL) return 0;
+    DWORD pids[4];
+    DWORD count = GetConsoleProcessList(pids, 4u);
+    // Only hide a console that was created solely for this process (double-click,
+    // Explorer shortcut, separate console). A terminal shared with the shell stays.
+    if (count != 1u) return 0;
+    ShowWindow(hwnd, SW_HIDE);
+    FreeConsole();
+    return 1;
+}
+
+typedef struct DaFindWindow {
+    DWORD pid;
+    HWND best;
+    LONG best_area;
+} DaFindWindow;
+
+static BOOL CALLBACK da_find_main_proc(HWND hwnd, LPARAM lp) {
+    DaFindWindow *ctx = (DaFindWindow *)(void *)lp;
+    DWORD pid = 0u;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid != ctx->pid) return TRUE;
+    if (GetWindow(hwnd, GW_OWNER) != NULL) return TRUE;
+    WCHAR title[64];
+    title[0] = 0;
+    GetWindowTextW(hwnd, title, 64);
+    if (title[0] == 0) return TRUE;
+    RECT r;
+    if (!GetWindowRect(hwnd, &r)) return TRUE;
+    LONG w = r.right - r.left;
+    LONG h = r.bottom - r.top;
+    LONG area = (w > 0 && h > 0) ? w * h : 0;
+    if (area > ctx->best_area) {
+        ctx->best_area = area;
+        ctx->best = hwnd;
+    }
+    return TRUE;
+}
+
+static HWND da_find_main_window(void) {
+    DaFindWindow ctx;
+    ctx.pid = GetCurrentProcessId();
+    ctx.best = NULL;
+    ctx.best_area = 0;
+    EnumWindows(da_find_main_proc, (LPARAM)(void *)&ctx);
+    return ctx.best;
+}
+
+static HICON da_make_diamond_icon(int size, int draw_diamond) {
+    if (size < 8 || size > 256) return NULL;
+    BITMAPV5HEADER bi;
+    memset(&bi, 0, sizeof bi);
+    bi.bV5Size = (DWORD)sizeof(BITMAPV5HEADER);
+    bi.bV5Width = size;
+    bi.bV5Height = -size;
+    bi.bV5Planes = 1u;
+    bi.bV5BitCount = 32u;
+    bi.bV5Compression = BI_BITFIELDS;
+    bi.bV5RedMask = 0x00FF0000u;
+    bi.bV5GreenMask = 0x0000FF00u;
+    bi.bV5BlueMask = 0x000000FFu;
+    bi.bV5AlphaMask = 0xFF000000u;
+    HDC hdc = CreateCompatibleDC(NULL);
+    if (hdc == NULL) return NULL;
+    void *bits = NULL;
+    HBITMAP color = CreateDIBSection(hdc, (BITMAPINFO *)(void *)&bi, DIB_RGB_COLORS, &bits, NULL, 0u);
+    if (color == NULL || bits == NULL) {
+        if (color != NULL) DeleteObject(color);
+        DeleteDC(hdc);
+        return NULL;
+    }
+    memset(bits, 0, (size_t)size * (size_t)size * 4u);
+    if (draw_diamond) {
+        uint8_t *px = (uint8_t *)bits;
+        double center = (double)size * 0.5;
+        double radius = (double)size * 0.42;
+        int y;
+        for (y = 0; y < size; y++) {
+            int x;
+            for (x = 0; x < size; x++) {
+                double dx0 = (double)x + 0.5 - center;
+                double dy0 = (double)y + 0.5 - center;
+                double dx = dx0 < 0.0 ? -dx0 : dx0;
+                double dy = dy0 < 0.0 ? -dy0 : dy0;
+                double cov = radius + 0.65 - (dx + dy);
+                if (cov <= 0.0) continue;
+                if (cov > 1.0) cov = 1.0;
+                double t = ((double)y + 0.5) / (double)size;
+                double r = 255.0 + (220.0 - 255.0) * t;
+                double g = 66.0 + (31.0 - 66.0) * t;
+                double b = 88.0 + (58.0 - 88.0) * t;
+                size_t off = ((size_t)y * (size_t)size + (size_t)x) * 4u;
+                px[off + 0u] = (uint8_t)(b * cov + 0.5);
+                px[off + 1u] = (uint8_t)(g * cov + 0.5);
+                px[off + 2u] = (uint8_t)(r * cov + 0.5);
+                px[off + 3u] = (uint8_t)(255.0 * cov + 0.5);
+            }
+        }
+    }
+    size_t stride = (((size_t)size + 15u) / 16u) * 2u;
+    uint8_t *zero_bits = (uint8_t *)calloc(1u, stride * (size_t)size);
+    HBITMAP mask = zero_bits != NULL ? CreateBitmap(size, size, 1u, 1u, zero_bits) : NULL;
+    free(zero_bits);
+    HICON icon = NULL;
+    if (mask != NULL) {
+        ICONINFO ii;
+        memset(&ii, 0, sizeof ii);
+        ii.fIcon = TRUE;
+        ii.hbmMask = mask;
+        ii.hbmColor = color;
+        icon = CreateIconIndirect(&ii);
+        DeleteObject(mask);
+    }
+    DeleteObject(color);
+    DeleteDC(hdc);
+    return icon;
+}
+
+static HWND g_chrome_hwnd = NULL;
+static int32_t g_chrome_theme = -1;
+static HICON g_icon_big = NULL;
+static HICON g_icon_blank = NULL;
+
+static void da_ensure_icons(void) {
+    if (g_icon_big == NULL) g_icon_big = da_make_diamond_icon(48, 1);
+    if (g_icon_blank == NULL) g_icon_blank = da_make_diamond_icon(16, 0);
+}
+
+__declspec(dllexport) int32_t da_fileops_window_chrome(int32_t dark) {
+    HWND hwnd = g_chrome_hwnd;
+    if (hwnd == NULL || !IsWindow(hwnd)) {
+        hwnd = da_find_main_window();
+        if (hwnd == NULL) return 0;
+        g_chrome_hwnd = hwnd;
+        g_chrome_theme = -1;
+    }
+    if (g_chrome_theme == dark) return 1;
+
+    da_ensure_icons();
+    const BOOL use_dark = dark ? TRUE : FALSE;
+    const COLORREF caption = dark ? RGB(0x09, 0x09, 0x0B) : RGB(0xF4, 0xEE, 0xE8);
+    const COLORREF text = dark ? RGB(0xF4, 0xF4, 0xF5) : RGB(0x1A, 0x11, 0x18);
+    const COLORREF edge = dark ? RGB(0x09, 0x09, 0x0B) : RGB(0xF4, 0xEE, 0xE8);
+
+    // Windows 11: exact caption/text/border colours. Windows 10: dark/light
+    // immersive title bar fallback through the legacy attribute id 19.
+    HRESULT hr = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &use_dark, sizeof use_dark);
+    if (FAILED(hr)) hr = DwmSetWindowAttribute(hwnd, 19u, &use_dark, sizeof use_dark);
+    const HRESULT cap_hr = DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &caption, sizeof caption);
+    (void)hr;
+    if (SUCCEEDED(cap_hr)) {
+        (void)DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, &text, sizeof text);
+        (void)DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &edge, sizeof edge);
+    }
+
+    if (g_icon_big != NULL) {
+        SendMessageW(hwnd, WM_SETICON, (WPARAM)ICON_BIG, (LPARAM)g_icon_big);
+        SetClassLongPtrW(hwnd, GCLP_HICON, (LONG_PTR)g_icon_big);
+    }
+    if (g_icon_blank != NULL) {
+        SendMessageW(hwnd, WM_SETICON, (WPARAM)ICON_SMALL, (LPARAM)g_icon_blank);
+        SetClassLongPtrW(hwnd, GCLP_HICONSM, (LONG_PTR)g_icon_blank);
+    }
+    // Nudge the non-client frame to repaint after attribute/icon changes.
+    SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    g_chrome_theme = dark;
+    return 1;
 }

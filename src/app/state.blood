@@ -26,6 +26,7 @@ pub enum Msg {
     CancelScan
     Select { id: u32 }
     EnterDir { id: u32 }
+    OpenRow { id: u32 }
     OpenSelected
     JumpTo { id: u32 }
     GoUp
@@ -40,6 +41,8 @@ pub enum Msg {
     BrowserCancel
     ShowErrors
     CloseOverlay
+    GoHome
+    ResumeResults
     ToggleTheme
     RevealSelected
     MapClick { x: f32, y: f32 }
@@ -62,6 +65,7 @@ pub struct AppState {
     pub last_path: str = ""
     pub status_msg: str = ""
     pub overlay: Overlay = Overlay.None
+    pub show_home: bool = false
     pub theme_dark: bool = true
     pub metric: Metric = Metric.Allocated
     pub sort: SortMode = SortMode.SizeDesc
@@ -363,6 +367,7 @@ priv fn begin_scan(mut s: AppState, mut cmds: ui.Cmds<Msg>) needs { Kernel32, st
         s.job = job
         clear_results(mut s)
         s.overlay = Overlay.None
+        s.show_home = true
         return
     }
     s.job = job
@@ -370,6 +375,7 @@ priv fn begin_scan(mut s: AppState, mut cmds: ui.Cmds<Msg>) needs { Kernel32, st
     s.path_input = s.last_path.clone()
     s.status_msg = ""
     s.overlay = Overlay.None
+    s.show_home = false
     clear_results(mut s)
     cmds.after(std.time.millis(1), Msg.ScanTick)
 }
@@ -401,6 +407,19 @@ priv fn focus_row(mut cmds: ui.Cmds<Msg>, index: Option<u64>) {
     }
 }
 
+priv fn open_id(mut s: AppState, id: u32, mut cmds: ui.Cmds<Msg>) needs { FileActions } {
+    let tree: ScanTree = s.job.tree
+    if id == NONE || id >= tree.nodes.len().to_u32() || id == tree.root { return }
+    s.selected = id
+    s.status_msg = ""
+    if enter_dir(mut s, id) { return }
+    let path: str = tree.path_of(id)
+    let rc: i32 = FileActions.open(path)
+    if rc != 0i32 {
+        set_toast(mut s, "Не удалось открыть: ${file_error_text(rc)}", mut cmds)
+    }
+}
+
 pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Kernel32, FileActions, std.sys.Clock, std.sys.Fs } {
     match msg {
         .SetPath { value } => { s.path_input = value }
@@ -425,6 +444,7 @@ pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Ke
                 s.current = s.job.tree.root
                 s.selected = NONE
                 s.map_hover = NONE
+                s.show_home = false
                 rebuild_view(mut s)
                 select_first_row(mut s)
             }
@@ -433,6 +453,7 @@ pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Ke
             if s.job.phase is .Running {
                 scan_cancel(mut s.job)
                 s.overlay = Overlay.None
+                s.show_home = true
             }
         }
         .Select { id } => {
@@ -440,16 +461,14 @@ pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Ke
             s.status_msg = ""
             if id < tree.nodes.len().to_u32() { s.selected = id }
         }
-        .EnterDir { id } => { let _ = enter_dir(mut s, id) }
+        .EnterDir { id } => { if !s.show_home { let _ = enter_dir(mut s, id) } }
+        .OpenRow { id } => {
+            if s.job.phase is .Done && s.overlay is .None && !s.show_home { open_id(mut s, id, mut cmds) }
+        }
         .OpenSelected => {
-            let tree: ScanTree = s.job.tree
-            let id: u32 = s.selected
-            if id == NONE || id >= tree.nodes.len().to_u32() || id == tree.root { return }
-            if enter_dir(mut s, id) { return }
-            let path: str = tree.path_of(id)
-            let rc: i32 = FileActions.open(path)
-            if rc != 0i32 {
-                set_toast(mut s, "Не удалось открыть: ${file_error_text(rc)}", mut cmds)
+            if !s.show_home {
+                let id: u32 = s.selected
+                open_id(mut s, id, mut cmds)
             }
         }
         .JumpTo { id } => { jump_to(mut s, id) }
@@ -505,6 +524,25 @@ pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Ke
                 s.overlay = Overlay.None
             } else if s.job.phase is .Running {
                 scan_cancel(mut s.job)
+                s.show_home = true
+            } else if s.job.phase is .Done && !s.show_home {
+                s.show_home = true
+                s.map_hover = NONE
+                s.status_msg = ""
+            }
+        }
+        .GoHome => {
+            if s.overlay is .None && s.job.phase is .Done {
+                s.show_home = true
+                s.map_hover = NONE
+                s.status_msg = ""
+            }
+        }
+        .ResumeResults => {
+            if s.job.phase is .Done && s.show_home {
+                s.show_home = false
+                s.map_hover = NONE
+                cmds.after(std.time.millis(1), Msg.FocusSelected)
             }
         }
         .ShowErrors => { if s.job.tree.errors.len() > 0u64 { s.overlay = Overlay.Errors } }
@@ -526,7 +564,18 @@ pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Ke
                     let i: u64 = ix.to_u64()
                     if i < s.map_ids.len() {
                         let id: u32 = s.map_ids[i]
-                        if id != NONE { s.selected = id }
+                        if id != NONE {
+                            let tree: ScanTree = s.job.tree
+                            let enterable: bool = id < tree.nodes.len().to_u32()
+                                && is_dir_node(tree.nodes[id])
+                                && !is_reparse_node(tree.nodes[id])
+                                && (tree.nodes[id].flags & FLAG_ERROR) == 0u32
+                            if enterable {
+                                let _ = enter_dir(mut s, id)
+                            } else {
+                                s.selected = id
+                            }
+                        }
                     }
                 }
                 .None => {}
@@ -544,7 +593,7 @@ pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Ke
         }
         .LeaveMap => { if s.map_hover != NONE { s.map_hover = NONE } }
         .AskDelete => {
-            if s.job.phase != .Done { return }
+            if s.job.phase != .Done || s.show_home { return }
             let tree: ScanTree = s.job.tree
             let id: u32 = s.selected
             if id == NONE || id >= tree.nodes.len().to_u32() || id == tree.root { return }
@@ -569,7 +618,7 @@ pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Ke
             cmds.after(std.time.millis(1), Msg.FocusSelected)
         }
         .FocusSelected => {
-            if s.overlay != Overlay.None || s.job.phase != .Done { return }
+            if s.overlay != Overlay.None || s.job.phase != .Done || s.show_home { return }
             let idx: Option<u64> = selected_row_index(s)
             focus_row(mut cmds, idx)
         }
