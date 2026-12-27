@@ -161,6 +161,129 @@ __declspec(dllexport) int32_t da_fileops_reveal(const uint8_t *path, size_t len)
     return rc;
 }
 
+#define DA_MAX_BATCH 1024u
+
+static int32_t da_delete_many_impl(const uint8_t *blob, size_t len, int recycle) {
+    if (blob == NULL || len == 0u) return DA_BAD_PATH;
+    const HRESULT co = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    const int uninit = (co == S_OK || co == S_FALSE);
+    IFileOperation *op = NULL;
+    IShellItem *items[DA_MAX_BATCH];
+    size_t count = 0u;
+    HRESULT hr = S_OK;
+    memset(items, 0, sizeof items);
+
+    size_t pos = 0u;
+    while (pos < len && SUCCEEDED(hr)) {
+        size_t start = pos;
+        while (pos < len && blob[pos] != 0u) pos++;
+        size_t seg = pos - start;
+        if (pos < len) pos++;
+        if (seg == 0u) continue;
+        if (count >= DA_MAX_BATCH) { hr = E_INVALIDARG; break; }
+        wchar_t plain[16384];
+        wchar_t ext[16400];
+        int n = da_utf8_to_wide(blob + start, seg, plain, 16384);
+        if (n <= 0 || !da_make_extended(plain, n, ext, 16400)) { hr = E_INVALIDARG; break; }
+        hr = SHCreateItemFromParsingName(ext, NULL, &IID_IShellItem, (void **)&items[count]);
+        if (SUCCEEDED(hr)) count++;
+    }
+    if (SUCCEEDED(hr) && count == 0u) hr = E_INVALIDARG;
+    if (SUCCEEDED(hr)) {
+        hr = CoCreateInstance(&CLSID_FileOperation, NULL, CLSCTX_ALL, &IID_IFileOperation, (void **)&op);
+    }
+    if (SUCCEEDED(hr)) {
+        DWORD flags = FOF_NOCONFIRMATION | FOF_NOERRORUI;
+        if (recycle) flags |= FOF_ALLOWUNDO | FOF_WANTNUKEWARNING;
+        hr = IFileOperation_SetOperationFlags(op, flags);
+    }
+    size_t i;
+    for (i = 0u; i < count && SUCCEEDED(hr); i++) {
+        hr = IFileOperation_DeleteItem(op, items[i], NULL);
+    }
+    if (SUCCEEDED(hr)) hr = IFileOperation_PerformOperations(op);
+    if (SUCCEEDED(hr)) {
+        BOOL aborted = FALSE;
+        if (SUCCEEDED(IFileOperation_GetAnyOperationsAborted(op, &aborted)) && aborted) {
+            hr = HRESULT_FROM_WIN32(ERROR_CANCELLED);
+        }
+    }
+    if (op != NULL) IFileOperation_Release(op);
+    for (i = 0u; i < count; i++) {
+        if (items[i] != NULL) IShellItem_Release(items[i]);
+    }
+    if (uninit) CoUninitialize();
+    return da_hr_code(hr);
+}
+
+__declspec(dllexport) int32_t da_fileops_delete_many(const uint8_t *blob, size_t len, int32_t recycle) {
+    return da_delete_many_impl(blob, len, recycle ? 1 : 0);
+}
+
+__declspec(dllexport) int32_t da_fileops_reveal_many(const uint8_t *folder, size_t folder_len, const uint8_t *blob, size_t blob_len) {
+    if (folder == NULL || folder_len == 0u || blob == NULL || blob_len == 0u) return DA_BAD_PATH;
+    wchar_t wfolder[16384];
+    int fn = da_utf8_to_wide(folder, folder_len, wfolder, 16384);
+    if (fn <= 0) return DA_BAD_PATH;
+    const HRESULT co = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    const int uninit = (co == S_OK || co == S_FALSE);
+    PIDLIST_ABSOLUTE folder_pidl = ILCreateFromPathW(wfolder);
+    PIDLIST_ABSOLUTE items[DA_MAX_BATCH];
+    PCUITEMID_CHILD children[DA_MAX_BATCH];
+    size_t count = 0u;
+    int32_t rc = DA_BAD_PATH;
+    memset(items, 0, sizeof items);
+    if (folder_pidl != NULL) {
+        size_t pos = 0u;
+        int ok = 1;
+        while (pos < blob_len) {
+            size_t start = pos;
+            while (pos < blob_len && blob[pos] != 0u) pos++;
+            size_t seg = pos - start;
+            if (pos < blob_len) pos++;
+            if (seg == 0u) continue;
+            if (count >= DA_MAX_BATCH) { ok = 0; break; }
+            wchar_t wpath[16384];
+            int n = da_utf8_to_wide(blob + start, seg, wpath, 16384);
+            if (n <= 0) { ok = 0; break; }
+            PIDLIST_ABSOLUTE pidl = ILCreateFromPathW(wpath);
+            if (pidl == NULL) { ok = 0; break; }
+            items[count] = pidl;
+            children[count] = ILFindLastID((PCUIDLIST_RELATIVE)pidl);
+            count++;
+        }
+        if (ok && count > 0u) {
+            HRESULT hr = SHOpenFolderAndSelectItems(folder_pidl, (UINT)count, (PCUITEMID_CHILD_ARRAY)(void *)children, 0u);
+            rc = da_hr_code(hr);
+        }
+    }
+    size_t i;
+    for (i = 0u; i < count; i++) {
+        if (items[i] != NULL) ILFree(items[i]);
+    }
+    if (folder_pidl != NULL) ILFree(folder_pidl);
+    if (uninit) CoUninitialize();
+    return rc;
+}
+
+__declspec(dllexport) int32_t da_fileops_is_elevated(void) {
+    HANDLE token = NULL;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return 0;
+    TOKEN_ELEVATION elevation;
+    DWORD returned = 0u;
+    BOOL ok = GetTokenInformation(token, TokenElevation, &elevation, (DWORD)sizeof elevation, &returned);
+    CloseHandle(token);
+    return (ok && elevation.TokenIsElevated != 0u) ? 1 : 0;
+}
+
+__declspec(dllexport) int32_t da_fileops_relaunch_elevated(void) {
+    wchar_t exe[4096];
+    DWORD n = GetModuleFileNameW(NULL, exe, 4096u);
+    if (n == 0u || n >= 4096u) return 0;
+    const HINSTANCE r = ShellExecuteW(NULL, L"runas", exe, NULL, NULL, SW_SHOWNORMAL);
+    return ((INT_PTR)r > 32) ? 1 : 0;
+}
+
 __declspec(dllexport) int32_t da_fileops_drive_info(const uint8_t *root, size_t len, DaDriveInfo *out) {
     if (out == NULL) return DA_BAD_PATH;
     memset(out, 0, sizeof(*out));

@@ -47,3 +47,60 @@ test "FileActions.Live moves a temp file to the Recycle Bin" {
         assert !std.sys.Fs.exists(file.clone())?
     }
 }
+
+test "FileActions.Live batch delete removes several files and folders in one operation" {
+    if std.os.target_os() != 2u8 { return }
+    provide { FileOpsSys, FileActions.Live, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv } {
+        let td = std.r#test.TempDir.with_prefix("da_batch_live")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        let f1: str = join_path(root.clone(), "one.txt")
+        let f2: str = join_path(root.clone(), "two.txt")
+        let d1: str = join_path(root.clone(), "folder")
+        std.sys.write_text(f1.clone(), "one")?
+        std.sys.write_text(f2.clone(), "two")?
+        std.sys.Fs.make_dir_all(join_path(d1.clone(), "nested"))?
+        std.sys.write_text(join_path(d1.clone(), "nested\\deep.bin"), "data")?
+        let paths: Vec<str> = []
+        paths.push(f1.clone())
+        paths.push(f2.clone())
+        paths.push(d1.clone())
+        assert FileActions.delete_many(paths, true) == 0i32
+        assert !std.sys.Fs.exists(f1.clone())?
+        assert !std.sys.Fs.exists(f2.clone())?
+        assert !std.sys.Fs.exists(d1.clone())?
+        let missing: Vec<str> = []
+        missing.push(join_path(root.clone(), "missing.txt"))
+        let rc: i32 = FileActions.delete_many(missing, true)
+        assert rc != 0i32
+    }
+}
+
+test "FileActions.Live reveal_many rejects invalid input without opening a window" {
+    if std.os.target_os() != 2u8 { return }
+    provide { FileOpsSys, FileActions.Live, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv } {
+        let td = std.r#test.TempDir.with_prefix("da_reveal_many")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        let missing: Vec<str> = []
+        missing.push(join_path(root.clone(), "no-such-file.txt"))
+        let rc: i32 = FileActions.reveal_many(root.clone(), missing)
+        assert rc != 0i32
+    }
+}
+
+test "FileActions.Fake batch layers are deterministic" {
+    provide { FileActions.Fake } {
+        let ok_paths: Vec<str> = []
+        ok_paths.push("C:\\a.txt")
+        ok_paths.push("C:\\b.txt")
+        assert FileActions.delete_many(ok_paths.clone(), false) == 0i32
+        assert FileActions.reveal_many("C:\\", ok_paths.clone()) == 0i32
+        let bad_paths: Vec<str> = []
+        bad_paths.push("C:\\fail_delete.txt")
+        assert FileActions.delete_many(bad_paths, true) == 2i32
+        let bad_reveal: Vec<str> = []
+        bad_reveal.push("C:\\fail_reveal.txt")
+        assert FileActions.reveal_many("C:\\", bad_reveal) == 2i32
+    }
+}

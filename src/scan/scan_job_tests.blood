@@ -187,3 +187,22 @@ test "scan_start follows a junction chosen as the root and still skips nested ju
         assert link_node != NONE && (job.tree.nodes[link_node].flags & FLAG_REPARSE) != 0u32
     }
 }
+
+test "scan errors are classified by cause in text and JSON" {
+    assert scan_error_group(5u32) == 0u8
+    assert scan_error_group(2u32) == 1u8 && scan_error_group(3u32) == 1u8
+    assert scan_error_group(32u32) == 2u8 && scan_error_group(33u32) == 2u8
+    assert scan_error_group(50u32) == 3u8
+    assert scan_error_kind_json(5u32) == "access"
+    assert scan_error_kind_json(2u32) == "missing"
+    assert scan_error_kind_json(32u32) == "busy"
+    assert scan_error_kind_json(87u32) == "other"
+    assert scan_error_text(5u32).contains("доступ запрещён")
+    assert scan_error_text(2u32).contains("исчезла")
+    let t = tree_new("C:\\", "C:\\")
+    t.add_error(5u32, "C:\\locked", 1u8)
+    let j = scan_summary_json(ScanJob { phase: .Done, tree: t, queue: [], seen: IdSet.new() })
+    assert j.contains("\"errors\":1")
+    assert j.contains("\"kind\":\"access\"")
+    assert j.contains("C:\\\\locked")
+}

@@ -13,6 +13,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.F
                     let start: str = std.sys.Env.var("USERPROFILE") ?? "C:\\"
                     let init = new_state(drives, start)
                     load_drive_meta(mut init)
+                    init.elevated = FileOpsSys.is_elevated() == 1i32
                     let r = ui.app.Runner.open<ui.app.Main, Msg>()
                     defer r.close()
                     let fonts = ui.app.FontSet.new()

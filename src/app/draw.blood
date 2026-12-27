@@ -577,7 +577,7 @@ priv fn draw_row(mut v: ui.View<Msg>, s: AppState, p: Pal, id: u32, index: u64) 
     let t: ScanTree = s.job.tree
     let n: Node = t.nodes[id]
     let alloc: bool = s.metric is .Allocated
-    let sel: bool = id == s.selected
+    let sel: bool = selection_contains(s, id)
     let val: u64 = metric_total(n, alloc)
     let share: f32 = if s.current_total > 0u64 { val.to_f32() / s.current_total.to_f32() } else { 0.0 }
     let rgbg: ui.Color = if sel { p.selected } else if (index % 2u64) == 1u64 { p.row_alt } else { p.panel }
@@ -619,7 +619,9 @@ priv fn draw_row(mut v: ui.View<Msg>, s: AppState, p: Pal, id: u32, index: u64) 
     v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> {
         match e.kind {
             .Down { button: .Left, clicks } => {
-                if clicks >= 2u32 { .Send(Msg.OpenRow { id }) } else { .Send(Msg.Select { id }) }
+                if e.mods.cmd { .Send(Msg.SelectToggle { id }) }
+                else if clicks >= 2u32 { .Send(Msg.OpenRow { id }) }
+                else { .Send(Msg.Select { id }) }
             }
             _ => .Pass,
         }
@@ -664,7 +666,7 @@ priv fn draw_right_panel(mut v: ui.View<Msg>, s: AppState, p: Pal) {
                     if idx >= s.map_ids.len() { continue }
                     let nid: u32 = s.map_ids[idx]
                     let col: ui.Color = if nid == NONE { other_color() } else { item_color(t, nid) }
-                    let sel: bool = nid != NONE && nid == s.selected
+                    let sel: bool = nid != NONE && selection_contains(s, nid)
                     let hov: bool = nid != NONE && nid == s.map_hover && !sel
                     let bcol: ui.Color = if sel { p.map_sel } else if hov { p.rose } else { col }
                     let bw: f32 = if sel { 3.0 } else if hov { 1.8 } else { 0.0 }
@@ -694,8 +696,14 @@ priv fn draw_right_panel(mut v: ui.View<Msg>, s: AppState, p: Pal) {
                 }
                 v.spacer("map-hit", .Fill, .Fill)
                 v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> {
-                    if e.kind is .Down { button: .Left, .. } {
-                        .Send(Msg.MapClick { x: e.x, y: e.y })
+                    if e.kind is .Down { button: .Left, clicks } {
+                        if e.mods.cmd {
+                            .Send(Msg.MapToggle { x: e.x, y: e.y })
+                        } else if clicks >= 2u32 {
+                            .Send(Msg.MapOpen { x: e.x, y: e.y })
+                        } else {
+                            .Send(Msg.MapClick { x: e.x, y: e.y })
+                        }
                     } else if e.kind is .Move {
                         .Send(Msg.HoverMap { x: e.x, y: e.y })
                     } else if e.kind is .Leave {
@@ -712,7 +720,7 @@ priv fn draw_right_panel(mut v: ui.View<Msg>, s: AppState, p: Pal) {
             let hn: Node = t.nodes[hh]
             let hval: u64 = metric_total(hn, alloc)
             let can_enter: bool = is_dir_node(hn) && !is_reparse_node(hn) && (hn.flags & FLAG_ERROR) == 0u32
-            let act: str = if can_enter { "КЛИК — ВОЙТИ" } else { "КЛИК — ВЫБРАТЬ" }
+            let act: str = if can_enter { "2×КЛИК — ВОЙТИ" } else { "2×КЛИК — ОТКРЫТЬ" }
             let txt: str = "${t.name(hh)} · ${format_size(hval)} · ${format_percent(hval, s.current_total)} · ${act}"
             let hst = st(mut v, p.rose, f_mono(9.8))
             v.row("map_hint", ui.Box { w: .Fill, h: .Fixed { pt: 20.0 }, gap: 6.0, align: .Center }) { mut v =>
@@ -721,7 +729,7 @@ priv fn draw_right_panel(mut v: ui.View<Msg>, s: AppState, p: Pal) {
         } else {
             let hst = st(mut v, p.subtle, f_mono(9.2))
             v.row("map_hint", ui.Box { w: .Fill, h: .Fixed { pt: 20.0 }, align: .Center }) { mut v =>
-                v.text("h", "КЛИК ПО ПАПКЕ — ВОЙТИ · ПО ФАЙЛУ — ВЫБРАТЬ", hst)
+                v.text_box("h", "КЛИК — ВЫБРАТЬ · CTRL+КЛИК — ДОБАВИТЬ · 2×КЛИК — ОТКРЫТЬ", .Fill, .Hug, hst)
             }
         }
         hairline(mut v, p, "rsep")
@@ -780,30 +788,49 @@ priv fn draw_footer(mut v: ui.View<Msg>, s: AppState, p: Pal) {
         hairline(mut v, p, "fsep")
         v.row("footer", ui.Box { w: .Fill, h: .Fixed { pt: 54.0 }, gap: 10.0, align: .Center, pad: ui.Insets.xy(20.0, 7.0), style: stl }) { mut v =>
             let t: ScanTree = s.job.tree
-            let has_sel: bool = s.selected != NONE && s.selected < t.nodes.len().to_u32() && t.root_path.len() > 0u64 && s.job.phase is .Done && !s.show_home
+            let sel_n: u64 = selection_count(s)
+            let primary: u32 = if s.selected != NONE && selection_contains(s, s.selected) { s.selected } else if sel_n > 0u64 { s.selected_ids[0u64] } else { NONE }
+            let has_sel: bool = primary != NONE && primary < t.nodes.len().to_u32() && t.root_path.len() > 0u64 && s.job.phase is .Done && !s.show_home
             if has_sel {
-                let n: Node = t.nodes[s.selected]
                 let alloc: bool = s.metric is .Allocated
-                let val: u64 = metric_total(n, alloc)
-                let kind: str = if is_dir_node(n) { if is_reparse_node(n) { "ССЫЛКА" } else { "ПАПКА" } } else { "ФАЙЛ" }
                 let rail = v.style(ui.Style { bg: .Some(p.blood) })
                 v.rect("rail", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fixed { pt: 30.0 }, style: rail })
                 let tag = st(mut v, p.rose, f_mono(8.8))
                 let nm = st(mut v, p.strong, f_disp(16.0))
-                v.col("selcol", ui.Box { w: .Fixed { pt: 250.0 }, gap: 0.0 }) { mut v =>
-                    v.text("tag", "SELECTED // ${kind}", tag)
-                    let nmv: str = t.name(s.selected)
-                    v.text_box("nm", nmv, .Fill, .Hug, nm)
-                }
                 let sz = st(mut v, p.strong, f_disp(18.0))
-                v.text("sz", format_size(val), sz)
-                let pct = st(mut v, p.muted, f_mono(9.5))
-                v.text("pct", "${format_percent(val, s.current_total)} ОТ ПАПКИ", pct)
+                let pct_st = st(mut v, p.muted, f_mono(9.5))
                 let pth = st(mut v, p.muted, f_mono(9.5))
-                v.text_box("path", t.path_of(s.selected), .Fill, .Hug, pth)
-                chip(mut v, p, "open", "ОТКРЫТЬ", false, false, Msg.OpenSelected)
-                chip(mut v, p, "reveal", "В ПРОВОДНИКЕ", false, false, Msg.RevealSelected)
-                draw_btn(mut v, p, "del", "УДАЛИТЬ", 3u8, false, 0.0, 32.0, Msg.AskDelete)
+                if sel_n > 1u64 {
+                    let val: u64 = selection_total(s, alloc)
+                    let first_name: str = t.name(primary)
+                    let title: str = "${first_name} + ещё ${sel_n - 1u64}"
+                    v.col("selcol", ui.Box { w: .Fixed { pt: 250.0 }, gap: 0.0 }) { mut v =>
+                        v.text("tag", "ВЫБРАНО // ${sel_n} ${objects_word(sel_n)}", tag)
+                        v.text_box("nm", title, .Fill, .Hug, nm)
+                    }
+                    v.text("sz", format_size(val), sz)
+                    v.text("pct", "${format_percent(val, s.current_total)} ОТ ПАПКИ", pct_st)
+                    v.text_box("path", t.path_of(s.current), .Fill, .Hug, pth)
+                    chip(mut v, p, "open", "ОТКРЫТЬ (${sel_n})", false, false, Msg.OpenSelected)
+                    chip(mut v, p, "reveal", "В ПРОВОДНИКЕ", false, false, Msg.RevealSelected)
+                    draw_btn(mut v, p, "del", "УДАЛИТЬ (${sel_n})", 3u8, false, 0.0, 32.0, Msg.AskDelete)
+                } else {
+                    let id: u32 = primary
+                    let n: Node = t.nodes[id]
+                    let val: u64 = metric_total(n, alloc)
+                    let kind: str = if is_dir_node(n) { if is_reparse_node(n) { "ССЫЛКА" } else { "ПАПКА" } } else { "ФАЙЛ" }
+                    v.col("selcol", ui.Box { w: .Fixed { pt: 250.0 }, gap: 0.0 }) { mut v =>
+                        v.text("tag", "SELECTED // ${kind}", tag)
+                        let nmv: str = t.name(id)
+                        v.text_box("nm", nmv, .Fill, .Hug, nm)
+                    }
+                    v.text("sz", format_size(val), sz)
+                    v.text("pct", "${format_percent(val, s.current_total)} ОТ ПАПКИ", pct_st)
+                    v.text_box("path", t.path_of(id), .Fill, .Hug, pth)
+                    chip(mut v, p, "open", "ОТКРЫТЬ", false, false, Msg.OpenSelected)
+                    chip(mut v, p, "reveal", "В ПРОВОДНИКЕ", false, false, Msg.RevealSelected)
+                    draw_btn(mut v, p, "del", "УДАЛИТЬ", 3u8, false, 0.0, 32.0, Msg.AskDelete)
+                }
             } else {
                 let hint = st(mut v, p.muted, f_mono(9.8))
                 v.text("hint", "ВЫБЕРИТЕ СТРОКУ ИЛИ ПЛИТКУ КАРТЫ", hint)
@@ -811,9 +838,9 @@ priv fn draw_footer(mut v: ui.View<Msg>, s: AppState, p: Pal) {
                 let keys = st(mut v, p.subtle, f_mono(9.2))
                 let keys_txt: str = if s.job.phase is .Done && !s.show_home {
                     if s.current != s.job.tree.root {
-                        "ENTER / 2×КЛИК ОТКРЫТЬ · DEL УДАЛИТЬ · F5 ПОВТОР · CTRL+O ОБЗОР · ESC НАЗАД"
+                        "ENTER / 2×КЛИК ОТКРЫТЬ · CTRL+КЛИК ВЫБОР · DEL УДАЛИТЬ · F5 ПОВТОР · CTRL+O ОБЗОР · ESC НАЗАД"
                     } else {
-                        "ENTER / 2×КЛИК ОТКРЫТЬ · DEL УДАЛИТЬ · F5 ПОВТОР · CTRL+O ОБЗОР · ESC НА ГЛАВНУЮ"
+                        "ENTER / 2×КЛИК ОТКРЫТЬ · CTRL+КЛИК ВЫБОР · DEL УДАЛИТЬ · F5 ПОВТОР · CTRL+O ОБЗОР · ESC НА ГЛАВНУЮ"
                     }
                 } else {
                     "F5 ПОВТОР · CTRL+O ОБЗОР"
@@ -927,22 +954,48 @@ priv fn draw_errors(mut v: ui.View<Msg>, s: AppState, p: Pal) {
     let ps = modal_st(mut v, p)
     let t: ScanTree = s.job.tree
     let inset_st = v.style(ui.Style { bg: .Some(p.inset), border_w: 1.0, border: .Some(p.hairline), radius: 4.0, pad: ui.Insets.all(6.0) })
+    let g0: u64 = 0u64
+    let g1: u64 = 0u64
+    let g2: u64 = 0u64
+    let g3: u64 = 0u64
+    let ci: u64 = 0u64
+    while ci < t.errors.len() {
+        let gr: u8 = scan_error_group(t.errors[ci].code)
+        if gr == 0u8 { g0 += 1u64 } else if gr == 1u8 { g1 += 1u64 } else if gr == 2u8 { g2 += 1u64 } else { g3 += 1u64 }
+        ci += 1u64
+    }
     v.col("errors_bg", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: bg_st }) { mut v =>
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CloseOverlay)
-        v.col("errors", ui.Box { w: .Fixed { pt: 840.0 }, h: .Fixed { pt: 540.0 }, gap: 10.0, style: ps }) { mut v =>
+        v.col("errors", ui.Box { w: .Fixed { pt: 840.0 }, h: .Fixed { pt: 580.0 }, gap: 9.0, style: ps }) { mut v =>
             let red = v.style(ui.Style { bg: .Some(p.blood) })
             v.rect("topline", ui.Box { w: .Fill, h: .Fixed { pt: 3.0 }, style: red })
             v.row("eh", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                 v.col("eht", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
                     let tg = st(mut v, p.hot, f_mono(9.2))
-                    v.text("tag", "// ACCESS ERRORS", tg)
+                    v.text("tag", "// SCAN DIAGNOSTICS · ERRORS", tg)
                     let tt = st(mut v, p.strong, f_disp(26.0))
                     v.text("title", "НЕДОСТУПНЫЕ ПАПКИ: ${t.errors.len()}", tt)
                 }
                 chip(mut v, p, "ex", "ЗАКРЫТЬ", false, false, Msg.CloseOverlay)
             }
-            let es = st(mut v, p.muted, f_body(12.5, ui.FACE_REGULAR))
-            v.text("es", "Эти папки не удалось прочитать. Остальные данные посчитаны; скан не прерывался. Часто причина — системные ограничения доступа.", es)
+            let es = st(mut v, p.muted, f_body(12.2, ui.FACE_REGULAR))
+            v.text_box("es", "Скан читает только папки: файлы не открываются, их размеры берутся из листинга каталога. Эти папки не удалось прочитать, поэтому их содержимое не вошло в итоги; скан не прерывался.", .Fill, .Hug, es)
+            let stats = st(mut v, p.rose, f_mono(9.4))
+            v.text_box("stats", "ДОСТУП ЗАПРЕЩЁН: ${g0} · ИСЧЕЗЛИ ВО ВРЕМЯ СКАНА: ${g1} · ЗАНЯТЫ: ${g2} · ПРОЧИЕ: ${g3}", .Fill, .Hug, stats)
+            if s.elevated {
+                let el = st(mut v, p.muted, f_mono(9.2))
+                v.text_box("elev", "ПРАВА: АДМИНИСТРАТОР · системные каталоги Windows (SYSTEM / TrustedInstaller) всё равно могут оставаться закрытыми", .Fill, .Hug, el)
+            } else {
+                v.row("elevrow", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    let el = st(mut v, p.amber, f_mono(9.2))
+                    v.text_box("elev", "ПРАВА: ОБЫЧНЫЕ · часть системных папок будет недоступна даже для чтения", .Fill, .Hug, el)
+                    draw_btn(mut v, p, "relaunch", "ЗАПУСТИТЬ ОТ АДМИНИСТРАТОРА", 0u8, false, 0.0, 32.0, Msg.RelaunchElevated)
+                }
+            }
+            if s.relaunch_error.len() > 0u64 {
+                let re = st(mut v, p.hot, f_mono(9.2))
+                v.text_box("relaunch_err", s.relaunch_error.clone(), .Fill, .Hug, re)
+            }
             v.col("elist_wrap", ui.Box { w: .Fill, h: .Fill, style: inset_st }) { mut v =>
                 v.scroll("elist", ui.Box { w: .Fill, h: .Fill, gap: 3.0 }) { mut v =>
                     let n: u64 = if t.errors.len() > 200u64 { 200u64 } else { t.errors.len() }
@@ -950,10 +1003,10 @@ priv fn draw_errors(mut v: ui.View<Msg>, s: AppState, p: Pal) {
                         let er: ScanError = t.errors[i]
                         let row_st = v.style(ui.Style { bg: .Some(p.panel2), radius: 3.0, pad: ui.Insets.xy(10.0, 7.0) })
                         v.row_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, style: row_st }) { mut v =>
-                            let ep = st(mut v, p.text, f_mono(10.0))
-                            let em = st(mut v, p.hot, f_mono_r(9.8))
+                            let ep = st(mut v, p.text, f_mono(9.8))
+                            let em = st(mut v, p.hot, f_mono_r(9.0))
                             v.text_box("ep", er.path.clone(), .Fill, .Hug, ep)
-                            v.text_box("em", scan_error_text(er.code), .Fixed { pt: 180.0 }, .Hug, em)
+                            v.text_box("em", scan_error_text(er.code), .Fixed { pt: 270.0 }, .Hug, em)
                         }
                     }
                 }
@@ -982,20 +1035,62 @@ priv fn draw_delete(mut v: ui.View<Msg>, s: AppState, p: Pal) {
     let bg_st = v.style(ui.Style { bg: .Some(p.scrim), overlay: true })
     let ps = modal_st(mut v, p)
     let t: ScanTree = s.job.tree
-    let id: u32 = s.delete_id
-    let ok_id: bool = id != NONE && id < t.nodes.len().to_u32() && id != t.root
-    if !ok_id { return }
-    let n: Node = t.nodes[id]
     let alloc: bool = s.metric is .Allocated
-    let val: u64 = metric_total(n, alloc)
-    let nm: str = t.name(id).clone()
-    let path: str = t.path_of(id)
-    let is_dir: bool = is_dir_node(n)
-    let is_link: bool = is_reparse_node(n)
-    let is_cloud: bool = (n.flags & FLAG_CLOUD) != 0u32
-    let info: str = if is_dir { "ПАПКА · ${format_count(n.files_total)} ФАЙЛОВ · ${format_count(n.dirs_total)} ПОДПАПОК · ${format_size(val)}" } else { "ФАЙЛ · ${format_size(val)}" }
+    let ids: Vec<u32> = []
+    let dids: Vec<u32> = s.delete_ids.clone()
+    for did in dids {
+        if did != NONE && did < t.nodes.len().to_u32() && did != t.root { ids.push(did) }
+    }
+    if ids.len() == 0u64 && s.delete_id != NONE && s.delete_id < t.nodes.len().to_u32() && s.delete_id != t.root {
+        ids.push(s.delete_id)
+    }
+    let cnt: u64 = ids.len()
+    if cnt == 0u64 { return }
+    let first_id: u32 = ids[0u64]
+    let total_val: u64 = 0u64
+    let files_all: u64 = 0u64
+    let dirs_all: u64 = 0u64
+    let any_link: bool = false
+    let any_cloud: bool = false
+    let i: u64 = 0u64
+    while i < cnt {
+        let nid: Node = t.nodes[ids[i]]
+        total_val += metric_total(nid, alloc)
+        if is_dir_node(nid) {
+            files_all += nid.files_total
+            dirs_all += nid.dirs_total + 1u64
+        } else {
+            files_all += 1u64
+        }
+        if is_reparse_node(nid) { any_link = true }
+        if (nid.flags & FLAG_CLOUD) != 0u32 { any_cloud = true }
+        i += 1u64
+    }
+    let nm: str = if cnt == 1u64 { t.name(first_id).clone() } else {
+        let out: str = ""
+        let shown: u64 = if cnt > 3u64 { 3u64 } else { cnt }
+        for k in 0..shown {
+            if k > 0u64 { std.text.push(mut out, ", ") }
+            std.text.push(mut out, t.name(ids[k]))
+        }
+        if cnt > shown { std.text.push(mut out, " и ещё ${cnt - shown}") }
+        out
+    }
+    let path: str = if cnt == 1u64 { t.path_of(first_id) } else { t.path_of(s.current) }
+    let info: str = if cnt == 1u64 {
+        let n1: Node = t.nodes[first_id]
+        if is_dir_node(n1) { "ПАПКА · ${format_count(n1.files_total)} ФАЙЛОВ · ${format_count(n1.dirs_total)} ПОДПАПОК · ${format_size(total_val)}" } else { "ФАЙЛ · ${format_size(total_val)}" }
+    } else {
+        "ВЫБРАНО ${cnt} ${objects_word(cnt)} · ${format_count(files_all)} ФАЙЛОВ · ${format_count(dirs_all)} ПАПОК · ${format_size(total_val)}"
+    }
+    let title: str = if cnt == 1u64 { "УДАЛИТЬ ОБЪЕКТ?" } else { "УДАЛИТЬ ${cnt} ${objects_word(cnt)}?" }
     let can_confirm: bool = !s.delete_permanent || s.delete_confirm
-    let btn_label: str = if s.delete_permanent { if s.delete_confirm { "УДАЛИТЬ НАВСЕГДА" } else { "ПОДТВЕРДИТЕ УДАЛЕНИЕ" } } else { "ПЕРЕМЕСТИТЬ В КОРЗИНУ" }
+    let suffix: str = if cnt > 1u64 { " (${cnt})" } else { "" }
+    let btn_label: str = if s.delete_permanent {
+        if s.delete_confirm { "УДАЛИТЬ НАВСЕГДА${suffix}" } else { "ПОДТВЕРДИТЕ УДАЛЕНИЕ" }
+    } else {
+        "ПЕРЕМЕСТИТЬ В КОРЗИНУ${suffix}"
+    }
     v.col("delete_bg", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: bg_st }) { mut v =>
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CancelDelete)
         v.col("delete", ui.Box { w: .Fixed { pt: 660.0 }, h: .Hug, gap: 12.0, style: ps }) { mut v =>
@@ -1005,14 +1100,14 @@ priv fn draw_delete(mut v: ui.View<Msg>, s: AppState, p: Pal) {
                 let tg = st(mut v, p.hot, f_mono(9.5))
                 v.text("tag", "// DESTRUCTIVE ACTION · CONFIRM REQUIRED", tg)
                 let tt = st(mut v, p.strong, f_disp(30.0))
-                v.text("title", "УДАЛИТЬ ОБЪЕКТ?", tt)
+                v.text("title", title, tt)
             }
             let obj_st = v.style(ui.Style { bg: .Some(p.inset), border_w: 1.0, border: .Some(p.border), radius: 4.0, pad: ui.Insets.all(12.0) })
             v.col("obj", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: obj_st }) { mut v =>
-                let dot_st = v.style(ui.Style { bg: .Some(item_color(t, id)), radius: 2.0 })
+                let dot_st = v.style(ui.Style { bg: .Some(item_color(t, first_id)), radius: 2.0 })
                 v.row("orow", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                     v.rect("dot", ui.Box { w: .Fixed { pt: 9.0 }, h: .Fixed { pt: 9.0 }, style: dot_st })
-                    let ns = st(mut v, p.strong, f_disp(21.0))
+                    let ns = st(mut v, p.strong, if cnt == 1u64 { f_disp(21.0) } else { f_disp(18.0) })
                     v.text_box("nm", nm.clone(), .Fill, .Hug, ns)
                 }
                 let p_st = st(mut v, p.muted, f_mono(9.6))
@@ -1020,13 +1115,21 @@ priv fn draw_delete(mut v: ui.View<Msg>, s: AppState, p: Pal) {
                 let i_st = st(mut v, p.rose, f_mono(9.6))
                 v.text_box("info", info, .Fill, .Hug, i_st)
             }
-            if is_link {
+            if any_link {
                 let ws = st(mut v, p.amber, f_mono(9.4))
-                v.text_box("warn_link", "// ССЫЛКА: БУДЕТ УДАЛЕНА ТОЛЬКО ССЫЛКА, ЦЕЛЬ НЕ ЗАТРОНУТА", .Fill, .Hug, ws)
+                if cnt == 1u64 {
+                    v.text_box("warn_link", "// ССЫЛКА: БУДЕТ УДАЛЕНА ТОЛЬКО ССЫЛКА, ЦЕЛЬ НЕ ЗАТРОНУТА", .Fill, .Hug, ws)
+                } else {
+                    v.text_box("warn_link", "// ССЫЛКИ: БУДУТ УДАЛЕНЫ ТОЛЬКО ССЫЛКИ, ЦЕЛИ НЕ ЗАТРОНУТЫ", .Fill, .Hug, ws)
+                }
             }
-            if is_cloud {
+            if any_cloud {
                 let ws = st(mut v, p.amber, f_mono(9.4))
-                v.text_box("warn_cloud", "// ОБЛАЧНЫЙ ОБЪЕКТ: УДАЛЕНИЕ ЗАТРОНЕТ ОБЛАЧНУЮ КОПИЮ", .Fill, .Hug, ws)
+                if cnt == 1u64 {
+                    v.text_box("warn_cloud", "// ОБЛАЧНЫЙ ОБЪЕКТ: УДАЛЕНИЕ ЗАТРОНЕТ ОБЛАЧНУЮ КОПИЮ", .Fill, .Hug, ws)
+                } else {
+                    v.text_box("warn_cloud", "// ОБЛАЧНЫЕ ОБЪЕКТЫ: УДАЛЕНИЕ ЗАТРОНЕТ ОБЛАЧНУЮ КОПИЮ", .Fill, .Hug, ws)
+                }
             }
             let sel_r: bool = !s.delete_permanent
             let r_st = v.style(ui.Style { bg: .Some(if sel_r { p.selected } else { p.inset }), hover_bg: .Some(p.hover), border_w: 1.0, border: .Some(if sel_r { p.blood } else { p.hairline }), radius: 4.0, pad: ui.Insets.xy(12.0, 8.0) })
@@ -1065,7 +1168,8 @@ priv fn draw_delete(mut v: ui.View<Msg>, s: AppState, p: Pal) {
                         }
                     }
                     let cs = st(mut v, p.text, f_body(12.5, ui.FACE_MEDIUM))
-                    v.text_box("ct", "Понимаю, что восстановить объект нельзя", .Fill, .Hug, cs)
+                    let ctxt: str = if cnt == 1u64 { "Понимаю, что восстановить объект нельзя" } else { "Понимаю, что восстановить эти объекты нельзя" }
+                    v.text_box("ct", ctxt, .Fill, .Hug, cs)
                 }
             }
             if s.delete_error.len() > 0u64 {

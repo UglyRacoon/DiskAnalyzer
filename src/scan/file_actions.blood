@@ -12,9 +12,13 @@ pub struct DriveInfoRaw {
 pub extern service FileOpsSys {
     fn recycle(path: [u8]) -> i32 = "da_fileops_recycle"
     fn delete_permanent(path: [u8]) -> i32 = "da_fileops_delete_permanent"
+    fn delete_many(blob: [u8], permanent: bool) -> i32 = "da_fileops_delete_many"
     fn open_path(path: [u8]) -> i32 = "da_fileops_open_path"
     fn reveal(path: [u8]) -> i32 = "da_fileops_reveal"
+    fn reveal_many(folder: [u8], blob: [u8]) -> i32 = "da_fileops_reveal_many"
     fn drive_info(root: [u8], mut out: DriveInfoRaw) -> i32 = "da_fileops_drive_info"
+    fn is_elevated() -> i32 = "da_fileops_is_elevated"
+    fn relaunch_elevated() -> i32 = "da_fileops_relaunch_elevated"
     fn init_app_id() -> i32 = "da_fileops_init_app_id"
     fn hide_console() -> i32 = "da_fileops_hide_console"
     fn window_chrome(dark: i32) -> i32 = "da_fileops_window_chrome"
@@ -29,15 +33,37 @@ pub struct DriveInfo {
 
 pub service FileActions {
     fn delete(path: str, permanent: bool) -> i32
+    fn delete_many(paths: Vec<str>, permanent: bool) -> i32
     fn open(path: str) -> i32
     fn reveal(path: str) -> i32
+    fn reveal_many(folder: str, paths: Vec<str>) -> i32
     fn drive_info(root: str) -> Option<DriveInfo>
+    fn relaunch_elevated() -> i32
+}
+
+priv fn paths_to_blob(paths: Vec<str>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for p in paths {
+        let raw = std.bytes.of_str(p)
+        let b = raw.view_of()
+        let i: u64 = 0u64
+        while i < b.len() {
+            out.push(b[i])
+            i += 1u64
+        }
+        out.push(0u8)
+    }
+    out
 }
 
 pub layer FileActions.Live: FileActions needs { FileOpsSys } {
     fn delete(path: str, permanent: bool) -> i32 {
         let raw = std.bytes.of_str(path)
         if permanent { FileOpsSys.delete_permanent(raw.view_of()) } else { FileOpsSys.recycle(raw.view_of()) }
+    }
+    fn delete_many(paths: Vec<str>, permanent: bool) -> i32 {
+        let blob = paths_to_blob(paths)
+        FileOpsSys.delete_many(blob.view_of(), permanent)
     }
     fn open(path: str) -> i32 {
         let raw = std.bytes.of_str(path)
@@ -46,6 +72,11 @@ pub layer FileActions.Live: FileActions needs { FileOpsSys } {
     fn reveal(path: str) -> i32 {
         let raw = std.bytes.of_str(path)
         FileOpsSys.reveal(raw.view_of())
+    }
+    fn reveal_many(folder: str, paths: Vec<str>) -> i32 {
+        let fraw = std.bytes.of_str(folder)
+        let blob = paths_to_blob(paths)
+        FileOpsSys.reveal_many(fraw.view_of(), blob.view_of())
     }
     fn drive_info(root: str) -> Option<DriveInfo> {
         let raw = std.bytes.of_str(root)
@@ -65,6 +96,9 @@ pub layer FileActions.Live: FileActions needs { FileOpsSys } {
         }
         .Some(DriveInfo { kind: out.kind.to_u8(), total: out.total, free_bytes: out.free_bytes, label })
     }
+    fn relaunch_elevated() -> i32 {
+        FileOpsSys.relaunch_elevated()
+    }
 }
 
 /// Deterministic in-memory layer for tests. Paths containing "fail_delete", "fail_open" or
@@ -73,16 +107,30 @@ pub layer FileActions.Fake: FileActions {
     fn delete(path: str, _permanent: bool) -> i32 {
         if path.contains("fail_delete") { 2i32 } else { 0i32 }
     }
+    fn delete_many(paths: Vec<str>, _permanent: bool) -> i32 {
+        for p in paths {
+            if p.contains("fail_delete") { return 2i32 }
+        }
+        0i32
+    }
     fn open(path: str) -> i32 {
         if path.contains("fail_open") { 2i32 } else { 0i32 }
     }
     fn reveal(path: str) -> i32 {
         if path.contains("fail_reveal") { 2i32 } else { 0i32 }
     }
+    fn reveal_many(folder: str, paths: Vec<str>) -> i32 {
+        if folder.contains("fail_reveal") { return 2i32 }
+        for p in paths {
+            if p.contains("fail_reveal") { return 2i32 }
+        }
+        0i32
+    }
     fn drive_info(root: str) -> Option<DriveInfo> {
         if root.len() == 0u64 { return .None }
         .Some(DriveInfo { kind: 3u8, total: 512_000_000_000u64, free_bytes: 200_000_000_000u64, label: "TestDisk" })
     }
+    fn relaunch_elevated() -> i32 { 0i32 }
 }
 
 pub fn file_error_text(code: i32) -> str {

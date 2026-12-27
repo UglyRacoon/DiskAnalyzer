@@ -30,15 +30,43 @@ pub struct ScanJob {
 
 pub fn scan_error_text(code: u32) -> str {
     match code {
-        2u32 => "файл не найден",
-        3u32 => "путь не найден",
-        5u32 => "доступ запрещён",
-        32u32 => "файл занят другим процессом",
+        2u32 => "папка исчезла во время скана",
+        3u32 => "путь исчез во время скана",
+        5u32 => "доступ запрещён (ACL / системная папка)",
+        32u32 | 33u32 => "папка занята другим процессом",
         50u32 => "операция не поддерживается",
         87u32 => "неверный параметр",
         123u32 => "неверный путь",
         1359u32 => "повреждённый ответ файловой системы",
         _ => "код ${code}",
+    }
+}
+
+/// 0 = access denied, 1 = vanished during scan, 2 = busy/locked, 3 = other.
+pub fn scan_error_group(code: u32) -> u8 {
+    match code {
+        5u32 => 0u8,
+        2u32 | 3u32 => 1u8,
+        32u32 | 33u32 => 2u8,
+        _ => 3u8,
+    }
+}
+
+pub fn scan_error_group_label(group: u8) -> str {
+    match group {
+        0u8 => "доступ запрещён",
+        1u8 => "исчезли во время скана",
+        2u8 => "заняты системой",
+        _ => "прочие ошибки",
+    }
+}
+
+pub fn scan_error_kind_json(code: u32) -> str {
+    match scan_error_group(code) {
+        0u8 => "access",
+        1u8 => "missing",
+        2u8 => "busy",
+        _ => "other",
     }
 }
 
@@ -193,7 +221,7 @@ pub fn scan_summary_json(job: ScanJob) -> str {
     for i in 0..en {
         let er: ScanError = t.errors[i]
         if i > 0u64 { std.text.push(mut err_list, ",") }
-        std.text.push(mut err_list, "{\"code\":${er.code},\"path\":\"${json_escape(er.path.clone())}\"}")
+        std.text.push(mut err_list, "{\"code\":${er.code},\"kind\":\"${scan_error_kind_json(er.code)}\",\"path\":\"${json_escape(er.path.clone())}\"}")
     }
     "{\"root\":\"${root_s}\",\"done\":true,\"files\":${r.files_total},\"dirs\":${r.dirs_total},\"logical\":${r.logical_total},\"allocated\":${r.allocated_total},\"errors\":${err_n},\"entries\":[${entries}],\"error_list\":[${err_list}]}"
 }
