@@ -11,3 +11,4 @@ dist/
 .superpowers/
 *.png
 !docs/screenshot.png
+!docs/screenshots/*.png

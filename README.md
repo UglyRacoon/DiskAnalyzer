@@ -1,10 +1,38 @@
 # Disk Analyzer
 
-Нативный анализатор дискового пространства для Windows, написанный на **Blood 0.0.22** с использованием `pkg/ui` (Win32 / DirectComposition / Direct3D 12 / DirectWrite). Интерфейс оформлен в стиле **Blood Instrument** (палитра Obsidian / Paper, шрифты Bahnschrift и Cascadia Mono).
+<div align="center">
+
+**Нативный анализатор дискового пространства для Windows на Blood 0.0.22 — стиль Blood Instrument, быстрый Win32-обход, treemap, мультивыделение и безопасные действия с объектами.**
+
+[![Release](https://img.shields.io/github/v/release/UglyRacoon/DiskAnalyzer?style=for-the-badge&label=release&color=DC1F3A)](https://github.com/UglyRacoon/DiskAnalyzer/releases/latest)
+[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0A0A0A?style=for-the-badge&logo=windows&logoColor=white)](#)
+[![Blood](https://img.shields.io/badge/Blood-0.0.22-DC1F3A?style=for-the-badge)](#)
+[![License](https://img.shields.io/badge/License-MIT-FFE6A3?style=for-the-badge)](#-лицензия)
+
+<img src="docs/screenshots/results-dark.png" alt="Disk Analyzer — результаты сканирования" width="100%">
+
+</div>
 
 Сканирование работает только на чтение. Изменение файловой системы возможно лишь по явному действию пользователя: **Открыть**, **В проводнике** и **Удалить** (в Корзину по умолчанию либо безвозвратно — после отдельного подтверждения).
 
-![Disk Analyzer](docs/screenshot.png)
+## Скачать
+
+Готовая сборка для Windows x64: [**DiskAnalyzer_0.1.0_x64.exe**](https://github.com/UglyRacoon/DiskAnalyzer/releases/latest/download/DiskAnalyzer_0.1.0_x64.exe) · [все релизы](https://github.com/UglyRacoon/DiskAnalyzer/releases).
+
+Требуется Windows 10/11 x64 и [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). SHA-256 опубликован в описании релиза.
+
+## Скриншоты
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/start-dark.png" alt="Стартовый экран: выбор диска"></td>
+<td width="50%"><img src="docs/screenshots/results-light.png" alt="Светлая тема Paper"></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/delete-dialog.png" alt="Пакетное удаление: Корзина или Навсегда"></td>
+<td width="50%"><img src="docs/screenshots/diagnostics.png" alt="Диагностика недоступных папок"></td>
+</tr>
+</table>
 
 ## Возможности
 
@@ -17,7 +45,7 @@
 - Пакетные действия для всех выбранных: «Открыть» запускает каждый объект, «В проводнике» открывает один Проводник с выделением всех выбранных, «Удалить» удаляет группу одной операцией `IFileOperation` (в Корзину или навсегда с общим подтверждением).
 - Разбивка по типам файлов: видео, изображения, аудио, архивы, документы, код, программы, другое.
 - Переход по папкам (хлебные крошки, «Наверх», Enter или двойной клик по строке), подъём по `Esc` на уровень выше и возврат с корня скана на главный экран (или сразу кнопкой «На главную») с сохранением результатов, открытие файлов и показ объекта в Проводнике с выделением.
-- Удаление одного выбранного объекта: в Корзину Windows (по умолчанию) или безвозвратно — с отдельным подтверждением.
+- Удаление выбранного объекта или группы: в Корзину Windows (по умолчанию) или безвозвратно — с отдельным подтверждением.
 - Недоступные папки не прерывают скан: окно диагностики показывает права администратора (и кнопку перезапуска от админа), разбивку причин (доступ запрещён / исчезли во время скана / заняты / прочие) и поясняет, что файлы при скане не открываются — ошибки относятся только к папкам.
 - Тёмная тема **Obsidian** и светлая **Paper**, масштабирование интерфейса, клавиатурные сокращения.
 - Нативное окно как единое целое с приложением: заголовок окрашивается в фон текущей темы (DWM, Windows 11), иконка приложения в заголовке полностью скрыта (без пустого квадрата в светлой теме), а на панели задач и в Alt-Tab показывается красный ромб — как знак рядом с «DISK ANALYZER».
@@ -175,3 +203,7 @@ docs/
 - Поле пути ввода поддерживает обычный ввод и Backspace; глобальный Backspace-шорткат «наверх» отключён, чтобы не мешать редактированию.
 - В браузере папок показываются первые 250 подпапок текущего каталога; при превышении внизу браузера выводится подсказка «Показаны первые 250 из N · введите путь вручную».
 - Кастомные шрифты `Bahnschrift` и `Cascadia Mono` берутся из состава Windows 10/11; при их отсутствии интерфейс использует встроенные шрифты `pkg/ui`.
+
+## Лицензия
+
+MIT © 2026 UglyRacoon. См. [LICENSE](LICENSE).
