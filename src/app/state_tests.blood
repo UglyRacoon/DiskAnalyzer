@@ -21,7 +21,7 @@ priv fn child_by_name(t: ScanTree, parent: u32, name: str) -> u32 {
 
 test "rebuild_view sorts rows, lays out map and totals categories" {
     if std.os.target_os() != 2u8 { return }
-    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
         let td = std.r#test.TempDir.with_prefix("da_view")?
         defer std.r#test.TempDir.close_quiet(move td)
         let root: str = td.path()
@@ -55,7 +55,7 @@ test "rebuild_view sorts rows, lays out map and totals categories" {
 
 test "enter_dir, go_up and metric switch keep selection consistent" {
     if std.os.target_os() != 2u8 { return }
-    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
         let td = std.r#test.TempDir.with_prefix("da_nav")?
         defer std.r#test.TempDir.close_quiet(move td)
         let root: str = td.path()
@@ -101,7 +101,7 @@ test "non-directories and reparse points are not enterable" {
 
 test "list_subdirs returns sorted directories only" {
     if std.os.target_os() != 2u8 { return }
-    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
         let td = std.r#test.TempDir.with_prefix("da_dirs")?
         defer std.r#test.TempDir.close_quiet(move td)
         let root: str = td.path()
@@ -117,7 +117,7 @@ test "list_subdirs returns sorted directories only" {
 
 test "draw_app renders start, results, browser and errors overlays headlessly" {
     if std.os.target_os() != 2u8 { return }
-    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
         let td = std.r#test.TempDir.with_prefix("da_draw")?
         defer std.r#test.TempDir.close_quiet(move td)
         let root: str = td.path()
@@ -140,7 +140,7 @@ test "draw_app renders start, results, browser and errors overlays headlessly" {
     }
 }
 
-priv fn run_ticks(mut s: AppState) needs { Kernel32, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+priv fn run_ticks(mut s: AppState) needs { Kernel32, FileActions, std.sys.Clock, std.sys.Fs } {
     let guard: u64 = 0u64
     while s.job.phase is .Running && guard < 10000u64 {
         let mut_c = ui.Cmds.new<Msg>()
@@ -151,7 +151,7 @@ priv fn run_ticks(mut s: AppState) needs { Kernel32, std.sys.Clock, std.sys.Fs, 
 
 test "update drives path, scan ticks, metric, sort, selection and map clicks" {
     if std.os.target_os() != 2u8 { return }
-    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
         let td = std.r#test.TempDir.with_prefix("da_update")?
         defer std.r#test.TempDir.close_quiet(move td)
         let root: str = td.path()
@@ -190,7 +190,7 @@ test "update drives path, scan ticks, metric, sort, selection and map clicks" {
 
 test "update cancels a running scan on Escape/CloseOverlay and reports failed paths" {
     if std.os.target_os() != 2u8 { return }
-    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
         let td = std.r#test.TempDir.with_prefix("da_cancel")?
         defer std.r#test.TempDir.close_quiet(move td)
         let root: str = td.path()
@@ -214,7 +214,7 @@ test "update cancels a running scan on Escape/CloseOverlay and reports failed pa
 
 test "update opens browser, loads drives and selects folder to start scan" {
     if std.os.target_os() != 2u8 { return }
-    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
         let td = std.r#test.TempDir.with_prefix("da_browser")?
         defer std.r#test.TempDir.close_quiet(move td)
         let root: str = td.path()
@@ -266,7 +266,7 @@ test "treemap top items are ranked by size independently of table sort" {
 
 test "Rescan scans the edited path instead of discarding it" {
     if std.os.target_os() != 2u8 { return }
-    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
         let td = std.r#test.TempDir.with_prefix("da_rescan")?
         defer std.r#test.TempDir.close_quiet(move td)
         let root_a: str = join_path(td.path(), "A")
@@ -294,7 +294,7 @@ test "Rescan scans the edited path instead of discarding it" {
 
 test "OpenBrowser is ignored while a scan is running" {
     if std.os.target_os() != 2u8 { return }
-    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
         let td = std.r#test.TempDir.with_prefix("da_busy")?
         defer std.r#test.TempDir.close_quiet(move td)
         let root: str = td.path()
@@ -315,7 +315,7 @@ test "OpenBrowser is ignored while a scan is running" {
 
 test "browser modal blocks pointer input to the toolbar behind it" {
     if std.os.target_os() != 2u8 { return }
-    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
         let td = std.r#test.TempDir.with_prefix("da_modal")?
         defer std.r#test.TempDir.close_quiet(move td)
         let root: str = td.path()
@@ -344,7 +344,7 @@ test "browser modal blocks pointer input to the toolbar behind it" {
 
 test "Cmd/Ctrl+O opens the browser modal and Escape closes it through the key router" {
     if std.os.target_os() != 2u8 { return }
-    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
         let td = std.r#test.TempDir.with_prefix("da_keys")?
         defer std.r#test.TempDir.close_quiet(move td)
         let root: str = td.path()
@@ -371,7 +371,7 @@ test "Cmd/Ctrl+O opens the browser modal and Escape closes it through the key ro
 
 test "Enter opens the selected folder when a row has keyboard focus" {
     if std.os.target_os() != 2u8 { return }
-    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test } {
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
         let td = std.r#test.TempDir.with_prefix("da_enter")?
         defer std.r#test.TempDir.close_quiet(move td)
         let root: str = td.path()
@@ -383,11 +383,11 @@ test "Enter opens the selected folder when a row has keyboard focus" {
         w.prefer(.Instant)
         let sh = ui.FakeShell {}
         let _ = w.step_with(mut_s, mut sh, ui.OutlineText {}, draw_app)
-        w.input_with(mut mut_s, .Down { x: 220.0, y: 247.0 }, draw_app, |mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>| -> ui.Cmds<Msg> {
+        w.input_with(mut mut_s, .Down { x: 220.0, y: 304.0 }, draw_app, |mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>| -> ui.Cmds<Msg> {
             update(mut s, move msg, mut cmds)
             cmds
         })
-        w.input_with(mut mut_s, .Up { x: 220.0, y: 247.0 }, draw_app, |mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>| -> ui.Cmds<Msg> {
+        w.input_with(mut mut_s, .Up { x: 220.0, y: 304.0 }, draw_app, |mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>| -> ui.Cmds<Msg> {
             update(mut s, move msg, mut cmds)
             cmds
         })
@@ -399,5 +399,295 @@ test "Enter opens the selected folder when a row has keyboard focus" {
         })
         assert mut_s.current != 0u32
         assert mut_s.job.tree.name(mut_s.current) == "sub"
+    }
+}
+
+test "Delete key opens the dialog for a focused row and Escape restores row focus" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
+        let td = std.r#test.TempDir.with_prefix("da_del_focus")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "sub"))?
+        std.sys.write_text(join_path(root.clone(), "sub\\big.bin"), "x".repeat(5000u64))?
+        std.sys.write_text(join_path(root.clone(), "z.txt"), "z".repeat(10u64))?
+        let mut_s = scanned_state(root.clone())
+        let w = ui.Scene.open<Msg>(128u64, 1200.0, 780.0)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(mut_s, mut sh, ui.OutlineText {}, draw_app)
+        let row0 = ui.Id.index(ui.key("root").child("main").child("content").child("left").child("rows"), 0u64)
+        w.input_with(mut mut_s, .Down { x: 220.0, y: 304.0 }, draw_app, |mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>| -> ui.Cmds<Msg> {
+            update(mut s, move msg, mut cmds)
+            cmds
+        })
+        w.input_with(mut mut_s, .Up { x: 220.0, y: 304.0 }, draw_app, |mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>| -> ui.Cmds<Msg> {
+            update(mut s, move msg, mut cmds)
+            cmds
+        })
+        let sh2 = ui.FakeShell {}
+        let _ = w.step_with(mut_s, mut sh2, ui.OutlineText {}, draw_app)
+        assert w.eph.focus == row0
+        w.input_with(mut mut_s, .Key { key: ui.KeyIn.Delete, mods: ui.Mods {} }, draw_app, |mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>| -> ui.Cmds<Msg> {
+            update(mut s, move msg, mut cmds)
+            cmds
+        })
+        assert mut_s.overlay is Overlay.Delete
+        let sh3 = ui.FakeShell {}
+        let _ = w.step_with(mut_s, mut sh3, ui.OutlineText {}, draw_app)
+        w.input_with(mut mut_s, .Key { key: ui.KeyIn.Escape, mods: ui.Mods {} }, draw_app, |mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>| -> ui.Cmds<Msg> {
+            update(mut s, move msg, mut cmds)
+            cmds
+        })
+        assert mut_s.overlay is Overlay.None
+        let sh4 = ui.FakeShell {}
+        let _ = w.step_with(mut_s, mut sh4, ui.OutlineText {}, draw_app)
+        ui.dispatch_with(mut w, mut mut_s, Msg.FocusSelected, draw_app, |mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>| -> ui.Cmds<Msg> {
+            update(mut s, move msg, mut cmds)
+            cmds
+        })
+        assert w.eph.focus == row0
+        w.input_with(mut mut_s, .Key { key: ui.KeyIn.Enter, mods: ui.Mods {} }, draw_app, |mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>| -> ui.Cmds<Msg> {
+            update(mut s, move msg, mut cmds)
+            cmds
+        })
+        assert mut_s.current != 0u32
+        assert mut_s.job.tree.name(mut_s.current) == "sub"
+    }
+}
+
+test "AskDelete and ConfirmDelete recycle the selected file and update the tree" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
+        let td = std.r#test.TempDir.with_prefix("da_del_ok")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.write_text(join_path(root.clone(), "big.bin"), "x".repeat(6000u64))?
+        std.sys.write_text(join_path(root.clone(), "small.txt"), "s".repeat(10u64))?
+        let mut_s = scanned_state(root.clone())
+        let t: ScanTree = mut_s.job.tree
+        let big = child_by_name(t, 0u32, "big.bin")
+        let small = child_by_name(t, 0u32, "small.txt")
+        assert big != NONE && small != NONE
+        let c0 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.Select { id: big }, mut c0)
+        let c1 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.AskDelete, mut c1)
+        assert mut_s.overlay is Overlay.Delete
+        assert mut_s.delete_id == big && !mut_s.delete_permanent && !mut_s.delete_confirm
+        let c2 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.ConfirmDelete, mut c2)
+        assert mut_s.overlay is Overlay.None
+        assert mut_s.toast_msg.contains("корзину")
+        assert mut_s.job.tree.nodes[0u64].files_total == 1u64
+        assert mut_s.rows.len() == 1u64 && mut_s.rows[0u64] == small
+        assert mut_s.selected == small
+        assert mut_s.toast_token > 0u64
+        let c3 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.ClearToast { token: mut_s.toast_token }, mut c3)
+        assert mut_s.toast_msg.len() == 0u64
+    }
+}
+
+test "permanent delete needs the explicit confirmation checkbox" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
+        let td = std.r#test.TempDir.with_prefix("da_del_perm")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.write_text(join_path(root.clone(), "victim.dat"), "v".repeat(100u64))?
+        let mut_s = scanned_state(root.clone())
+        let t: ScanTree = mut_s.job.tree
+        let victim = child_by_name(t, 0u32, "victim.dat")
+        assert victim != NONE
+        let c0 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.Select { id: victim }, mut c0)
+        let c1 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.AskDelete, mut c1)
+        let c2 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.DeleteMode { permanent: true }, mut c2)
+        assert mut_s.delete_permanent && !mut_s.delete_confirm
+        let c3 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.ConfirmDelete, mut c3)
+        assert mut_s.overlay is Overlay.Delete
+        assert mut_s.job.tree.nodes[0u64].files_total == 1u64
+        let c4 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.ToggleDeleteConfirm, mut c4)
+        assert mut_s.delete_confirm
+        let c5 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.ConfirmDelete, mut c5)
+        assert mut_s.overlay is Overlay.None
+        assert mut_s.job.tree.nodes[0u64].files_total == 0u64
+        assert mut_s.toast_msg.contains("навсегда")
+        assert mut_s.selected == NONE
+    }
+}
+
+test "delete failure keeps the object, shows an error and can be cancelled" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
+        let td = std.r#test.TempDir.with_prefix("da_del_fail")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        let locked: str = join_path(root.clone(), "fail_delete.dat")
+        std.sys.write_text(locked.clone(), "locked")?
+        let mut_s = scanned_state(root.clone())
+        let t: ScanTree = mut_s.job.tree
+        let bad = child_by_name(t, 0u32, "fail_delete.dat")
+        assert bad != NONE
+        let c0 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.Select { id: bad }, mut c0)
+        let c1 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.AskDelete, mut c1)
+        let c2 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.ConfirmDelete, mut c2)
+        assert mut_s.overlay is Overlay.Delete
+        assert mut_s.delete_error.len() > 0u64
+        assert mut_s.delete_error.contains("доступ запрещён")
+        assert mut_s.job.tree.nodes[0u64].files_total == 1u64
+        assert mut_s.rows.len() == 1u64
+        let c3 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.CancelDelete, mut c3)
+        assert mut_s.overlay is Overlay.None
+        assert mut_s.delete_error.len() == 0u64
+        assert mut_s.delete_id == NONE
+    }
+}
+
+test "OpenSelected opens a file through FileActions and still enters a directory" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
+        let td = std.r#test.TempDir.with_prefix("da_open")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "sub"))?
+        std.sys.write_text(join_path(root.clone(), "file.txt"), "abc")?
+        let mut_s = scanned_state(root.clone())
+        let t: ScanTree = mut_s.job.tree
+        let file_id = child_by_name(t, 0u32, "file.txt")
+        let dir_id = child_by_name(t, 0u32, "sub")
+        assert file_id != NONE && dir_id != NONE
+        let c0 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.Select { id: file_id }, mut c0)
+        let c1 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.OpenSelected, mut c1)
+        assert mut_s.current == 0u32
+        assert mut_s.status_msg.len() == 0u64
+        let c2 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.Select { id: dir_id }, mut c2)
+        let c3 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.OpenSelected, mut c3)
+        assert mut_s.current == dir_id
+    }
+}
+
+test "load_drive_meta fills drive cards through FileActions" {
+    let mut_s = new_state(["C:\\", "D:\\"], "C:\\".clone())
+    provide { FileActions.Fake } {
+        load_drive_meta(mut mut_s)
+    }
+    assert mut_s.drive_meta.len() == 2u64
+    assert mut_s.drive_meta[0u64].label == "TestDisk"
+    assert mut_s.drive_meta[0u64].kind == 3u8
+    assert mut_s.drive_meta[0u64].total == 512_000_000_000u64
+    assert mut_s.drive_meta[1u64].free_bytes == 200_000_000_000u64
+}
+
+test "delete dialog state renders headlessly and blocks the background" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
+        let td = std.r#test.TempDir.with_prefix("da_del_draw")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.write_text(join_path(root.clone(), "erase_me.txt"), "bye")?
+        let mut_s = scanned_state(root.clone())
+        let c0 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.AskDelete, mut c0)
+        let w = ui.Scene.open<Msg>(160u64, 1200.0, 780.0)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(mut_s, mut sh, ui.OutlineText {}, draw_app)
+        w.input_with(mut mut_s, .Down { x: 1060.0, y: 22.0 }, draw_app, |mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>| -> ui.Cmds<Msg> {
+            update(mut s, move msg, mut cmds)
+            cmds
+        })
+        w.input_with(mut mut_s, .Up { x: 1060.0, y: 22.0 }, draw_app, |mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>| -> ui.Cmds<Msg> {
+            update(mut s, move msg, mut cmds)
+            cmds
+        })
+        assert mut_s.overlay is Overlay.Delete
+        assert mut_s.job.phase is .Done
+        let c1 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.DeleteMode { permanent: true }, mut c1)
+        let sh2 = ui.FakeShell {}
+        let _ = w.step_with(mut_s, mut sh2, ui.OutlineText {}, draw_app)
+        assert mut_s.delete_permanent
+    }
+}
+
+test "OpenSelected and RevealSelected surface FileActions failures as a toast" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
+        let td = std.r#test.TempDir.with_prefix("da_action_fail")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.write_text(join_path(root.clone(), "fail_open.txt"), "abc")?
+        std.sys.write_text(join_path(root.clone(), "fail_reveal.txt"), "abcd")?
+        let mut_s = scanned_state(root.clone())
+        let t: ScanTree = mut_s.job.tree
+        let open_id = child_by_name(t, 0u32, "fail_open.txt")
+        let reveal_id = child_by_name(t, 0u32, "fail_reveal.txt")
+        assert open_id != NONE && reveal_id != NONE
+        let c0 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.Select { id: open_id }, mut c0)
+        let c1 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.OpenSelected, mut c1)
+        assert mut_s.toast_msg.contains("Не удалось открыть")
+        assert mut_s.toast_msg.contains("доступ запрещён")
+        let tok0: u64 = mut_s.toast_token
+        let c2 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.Select { id: reveal_id }, mut c2)
+        let c3 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.RevealSelected, mut c3)
+        assert mut_s.toast_msg.contains("Проводник")
+        assert mut_s.toast_msg.contains("доступ запрещён")
+        assert mut_s.toast_token == tok0 + 1u64
+    }
+}
+
+test "scan root cannot be deleted" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
+        let td = std.r#test.TempDir.with_prefix("da_root_del")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.write_text(join_path(root.clone(), "a.txt"), "abc")?
+        let mut_s = scanned_state(root.clone())
+        let c0 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.Select { id: 0u32 }, mut c0)
+        let c1 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.AskDelete, mut c1)
+        assert mut_s.overlay is Overlay.None
+        assert mut_s.delete_id == NONE
+    }
+}
+
+test "map hover tracks the tile under the cursor and clears on leave" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
+        let td = std.r#test.TempDir.with_prefix("da_hover")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.write_text(join_path(root.clone(), "big.bin"), "x".repeat(5000u64))?
+        std.sys.write_text(join_path(root.clone(), "small.txt"), "y".repeat(100u64))?
+        let mut_s = scanned_state(root.clone())
+        assert mut_s.map_rects.len() == 2u64
+        let r0: TMapRect = mut_s.map_rects[0u64]
+        let c0 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.HoverMap { x: r0.x + 2.0, y: r0.y + 2.0 }, mut c0)
+        assert mut_s.map_hover == mut_s.map_ids[0u64]
+        let c1 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.LeaveMap, mut c1)
+        assert mut_s.map_hover == NONE
     }
 }

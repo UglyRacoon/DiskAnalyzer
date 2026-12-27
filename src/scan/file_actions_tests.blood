@@ -1,0 +1,49 @@
+namespace diskanalyzer
+
+test "FileActions.Live reports real drive info for C:" {
+    if std.os.target_os() != 2u8 { return }
+    provide { FileOpsSys, FileActions.Live } {
+        match FileActions.drive_info("C:\\\\") {
+            .Some(info) => {
+                assert info.total > 0u64
+                assert info.free_bytes <= info.total
+                assert info.kind == 3u8 || info.kind == 2u8 || info.kind == 4u8
+            }
+            .None => { assert false }
+        }
+    }
+}
+
+test "FileActions.Live permanently deletes a file and a folder tree" {
+    if std.os.target_os() != 2u8 { return }
+    provide { FileOpsSys, FileActions.Live, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv } {
+        let td = std.r#test.TempDir.with_prefix("da_filedel")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        let file: str = join_path(root.clone(), "victim.txt")
+        let dir: str = join_path(root.clone(), "victim_dir")
+        std.sys.write_text(file.clone(), "bye")?
+        std.sys.Fs.make_dir_all(join_path(dir.clone(), "nested"))?
+        std.sys.write_text(join_path(dir.clone(), "nested\\deep.bin"), "data")?
+        assert FileActions.delete(file.clone(), true) == 0i32
+        assert !std.sys.Fs.exists(file.clone())?
+        assert FileActions.delete(dir.clone(), true) == 0i32
+        assert !std.sys.Fs.exists(dir.clone())?
+        let missing: str = join_path(root.clone(), "missing-file.txt")
+        let rc = FileActions.delete(missing, true)
+        assert rc != 0i32
+    }
+}
+
+test "FileActions.Live moves a temp file to the Recycle Bin" {
+    if std.os.target_os() != 2u8 { return }
+    provide { FileOpsSys, FileActions.Live, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv } {
+        let td = std.r#test.TempDir.with_prefix("da_recycle")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let file: str = join_path(td.path(), "da-recycle-test.tmp")
+        std.sys.write_text(file.clone(), "recycle me")?
+        let rc = FileActions.delete(file.clone(), false)
+        assert rc == 0i32
+        assert !std.sys.Fs.exists(file.clone())?
+    }
+}

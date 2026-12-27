@@ -85,3 +85,28 @@ test "IdSet detects duplicates and survives growth" {
     assert !s.insert(250u64, 157u64)
     assert s.len == 302u64
 }
+
+test "remove_subtree unlinks nodes and keeps ancestor totals exact" {
+    let t = sample_tree()
+    assert t.remove_subtree(0u32) == false
+    assert t.remove_subtree(999u32) == false
+    // Remove directory "a" (200 logical, 4096 allocated, 1 file, 1 dir incl. itself).
+    assert t.remove_subtree(1u32) == true
+    let r: Node = t.nodes[0]
+    assert r.logical_total == 400u64
+    assert r.allocated_total == 4096u64 + 8192u64
+    assert r.files_total == 2u64
+    assert r.dirs_total == 1u64
+    assert r.child_count == 2u32
+    let kids = t.children(0u32)
+    assert kids.len() == 2u64
+    // Second removal is refused, and removing a file updates files/logical only.
+    assert t.remove_subtree(1u32) == false
+    assert t.remove_subtree(3u32) == true
+    let r2: Node = t.nodes[0]
+    assert r2.logical_total == 300u64
+    assert r2.allocated_total == 8192u64
+    assert r2.files_total == 1u64
+    assert r2.dirs_total == 1u64
+    assert r2.child_count == 1u32
+}

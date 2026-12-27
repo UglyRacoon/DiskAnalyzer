@@ -2,10 +2,12 @@ namespace diskanalyzer
 
 pub const RIGHT_W: f32 = 464.0
 pub const MAP_W: f32 = 432.0
-pub const MAP_H: f32 = 260.0
-pub const ROW_H: f32 = 34.0
+pub const MAP_H: f32 = 252.0
+pub const ROW_H: f32 = 36.0
 pub const MAX_ROWS: u64 = 300u64
 pub const MAP_MAX_ITEMS: u64 = 36u64
+pub const FACE_DISPLAY: u8 = 16u8
+pub const FACE_MONO_UI: u8 = 17u8
 
 @derive(Copy, Eq)
 pub enum Metric { Allocated, Logical }
@@ -14,7 +16,7 @@ pub enum Metric { Allocated, Logical }
 pub enum SortMode { SizeDesc, NameAsc, ItemsDesc }
 
 @derive(Copy, Eq)
-pub enum Overlay { None, Browser, Errors }
+pub enum Overlay { None, Browser, Errors, Delete }
 
 pub enum Msg {
     SetPath { value: str }
@@ -41,11 +43,21 @@ pub enum Msg {
     ToggleTheme
     RevealSelected
     MapClick { x: f32, y: f32 }
+    HoverMap { x: f32, y: f32 }
+    LeaveMap
+    AskDelete
+    DeleteMode { permanent: bool }
+    ToggleDeleteConfirm
+    ConfirmDelete
+    CancelDelete
+    FocusSelected
+    ClearToast { token: u64 }
 }
 
 pub struct AppState {
     pub job: ScanJob
     pub drives: Vec<str>
+    pub drive_meta: Vec<DriveInfo>
     pub path_input: str
     pub last_path: str = ""
     pub status_msg: str = ""
@@ -60,12 +72,19 @@ pub struct AppState {
     pub crumbs: Vec<u32>
     pub map_rects: Vec<TMapRect>
     pub map_ids: Vec<u32>
+    pub map_hover: u32 = NONE
     pub cat_totals: [u64; 8] = [0u64; 8]
     pub cat_order: Vec<u8>
     pub current_total: u64 = 0u64
     pub browser_path: str = ""
     pub browser_dirs: Vec<str>
     pub browser_error: str = ""
+    pub delete_id: u32 = NONE
+    pub delete_permanent: bool = false
+    pub delete_confirm: bool = false
+    pub delete_error: str = ""
+    pub toast_msg: str = ""
+    pub toast_token: u64 = 0u64
 }
 
 pub fn empty_job() -> ScanJob {
@@ -79,9 +98,22 @@ pub fn new_state(drives: Vec<str>, start_path: str) -> AppState {
     let map_ids: Vec<u32> = []
     let cat_order: Vec<u8> = []
     let browser_dirs: Vec<str> = []
+    let meta: Vec<DriveInfo> = Vec.with_capacity<DriveInfo>(drives.len())
+    for _d in drives { meta.push(DriveInfo {}) }
     AppState {
-        job: empty_job(), drives: drives.clone(), path_input: start_path.clone(), last_path: start_path.clone(),
+        job: empty_job(), drives: drives.clone(), drive_meta: meta, path_input: start_path.clone(), last_path: start_path.clone(),
         rows, crumbs, map_rects, map_ids, cat_order, browser_dirs,
+    }
+}
+
+pub fn load_drive_meta(mut s: AppState) needs { FileActions } {
+    let i: u64 = 0u64
+    while i < s.drives.len() {
+        match FileActions.drive_info(s.drives[i].clone()) {
+            .Some(info) => { s.drive_meta[i] = info }
+            .None => {}
+        }
+        i += 1u64
     }
 }
 
@@ -91,9 +123,9 @@ pub fn metric_is_allocated(m: Metric) -> bool {
 
 pub fn sort_label(s: SortMode) -> str {
     match s {
-        .SizeDesc => "По размеру ↓",
-        .NameAsc => "По имени ↑",
-        .ItemsDesc => "По элементам ↓",
+        .SizeDesc => "РАЗМЕР ↓",
+        .NameAsc => "ИМЯ ↑",
+        .ItemsDesc => "ЭЛЕМЕНТЫ ↓",
     }
 }
 
@@ -102,6 +134,23 @@ pub fn metric_label(m: Metric) -> str {
         .Allocated => "На диске",
         .Logical => "Размер файлов",
     }
+}
+
+pub fn drive_kind_label(kind: u8) -> str {
+    match kind {
+        2u8 => "СЪЁМНЫЙ",
+        3u8 => "ЛОКАЛЬНЫЙ",
+        4u8 => "СЕТЕВОЙ",
+        5u8 => "CD / DVD",
+        6u8 => "RAM-ДИСК",
+        _ => "ДИСК",
+    }
+}
+
+pub fn drive_letter(root: str) -> str {
+    let n: u64 = root.len()
+    if n >= 2u64 && root.byte(1u64) == 58u8 { return root[0u64..2u64].clone() }
+    root.clone()
 }
 
 pub fn sort_names(mut names: Vec<str>) {
@@ -129,19 +178,6 @@ pub fn list_subdirs(path: str) -> Option<Vec<str>> needs { std.sys.Fs } {
         sort_names(mut names)
         .Some(names)
     } catch { std.sys.IoError { .. } => .None }
-}
-
-pub fn reveal_in_explorer(target: str, is_dir: bool) -> bool needs { std.sys.Process } {
-    let folder: str = if is_dir { target.clone() } else { path_parent(target.clone()) ?? target.clone() }
-    try {
-        let cmd = std.sys.command("explorer.exe")
-        std.sys.arg(mut cmd, folder)
-        cmd.stdout = .Null
-        cmd.stderr = .Null
-        cmd.timeout_ns = 4_000_000_000u64
-        let _ = std.sys.run_bytes(cmd, 1024u64)?
-        true
-    } catch { std.sys.IoError { .. } => false }
 }
 
 pub fn rebuild_view(mut s: AppState) {
@@ -199,6 +235,12 @@ pub fn rebuild_view(mut s: AppState) {
         weights.push(rest)
     }
     s.map_rects = layout_weights(weights.view_of(), MAP_W, MAP_H, 2.0)
+    if s.map_hover != NONE {
+        let mut_has: bool = false
+        let hi: u64 = 0u64
+        while hi < ids.len() { if ids[hi] == s.map_hover { mut_has = true }; hi += 1u64 }
+        if !mut_has { s.map_hover = NONE }
+    }
     s.map_ids = ids
     s.cat_totals = tree.category_totals(s.current, alloc)
     let order: Vec<u8> = []
@@ -238,6 +280,7 @@ pub fn enter_dir(mut s: AppState, id: u32) -> bool {
     if !is_dir_node(n) || is_reparse_node(n) || (n.flags & FLAG_ERROR) != 0u32 { return false }
     s.current = id
     s.selected = NONE
+    s.map_hover = NONE
     rebuild_view(mut s)
     select_first_row(mut s)
     true
@@ -248,6 +291,7 @@ pub fn jump_to(mut s: AppState, id: u32) {
     if id >= tree.nodes.len().to_u32() || !is_dir_node(tree.nodes[id]) { return }
     s.current = id
     s.selected = NONE
+    s.map_hover = NONE
     rebuild_view(mut s)
     select_first_row(mut s)
 }
@@ -258,6 +302,7 @@ pub fn go_up(mut s: AppState) -> bool {
     let old: u32 = s.current
     s.current = tree.nodes[old].parent
     s.selected = old
+    s.map_hover = NONE
     rebuild_view(mut s)
     true
 }
@@ -286,6 +331,28 @@ pub fn open_browser(mut s: AppState) needs { std.sys.Fs } {
     load_browser_dir(mut s)
 }
 
+priv fn clear_results(mut s: AppState) {
+    s.rows = []
+    s.crumbs = []
+    s.map_rects = []
+    s.map_ids = []
+    s.map_hover = NONE
+    s.cat_order = []
+    s.cat_totals = [0u64; 8]
+    s.selected = NONE
+    s.current = 0u32
+    s.children_total = 0u64
+    s.current_total = 0u64
+    s.delete_id = NONE
+    s.delete_error = ""
+}
+
+pub fn set_toast(mut s: AppState, text: str, mut cmds: ui.Cmds<Msg>) {
+    s.toast_token += 1u64
+    s.toast_msg = text.clone()
+    cmds.after(std.time.millis(4500), Msg.ClearToast { token: s.toast_token })
+}
+
 priv fn begin_scan(mut s: AppState, mut cmds: ui.Cmds<Msg>) needs { Kernel32, std.sys.Clock } {
     if s.job.phase is .Running { scan_cancel(mut s.job) }
     let raw: str = if s.path_input.trim().len() > 0u64 { s.path_input.clone() } else { s.last_path.clone() }
@@ -294,16 +361,7 @@ priv fn begin_scan(mut s: AppState, mut cmds: ui.Cmds<Msg>) needs { Kernel32, st
     if job.phase is .Failed {
         s.status_msg = job.fail_msg.clone()
         s.job = job
-        s.rows = []
-        s.crumbs = []
-        s.map_rects = []
-        s.map_ids = []
-        s.cat_order = []
-        s.cat_totals = [0u64; 8]
-        s.selected = NONE
-        s.current = 0u32
-        s.children_total = 0u64
-        s.current_total = 0u64
+        clear_results(mut s)
         s.overlay = Overlay.None
         return
     }
@@ -312,20 +370,38 @@ priv fn begin_scan(mut s: AppState, mut cmds: ui.Cmds<Msg>) needs { Kernel32, st
     s.path_input = s.last_path.clone()
     s.status_msg = ""
     s.overlay = Overlay.None
-    s.current = 0u32
-    s.selected = NONE
-    s.rows = []
-    s.crumbs = []
-    s.map_rects = []
-    s.map_ids = []
-    s.cat_order = []
-    s.cat_totals = [0u64; 8]
-    s.children_total = 0u64
-    s.current_total = 0u64
+    clear_results(mut s)
     cmds.after(std.time.millis(1), Msg.ScanTick)
 }
 
-pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Kernel32, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+priv fn reset_delete(mut s: AppState) {
+    s.delete_id = NONE
+    s.delete_permanent = false
+    s.delete_confirm = false
+    s.delete_error = ""
+}
+
+priv fn selected_row_index(s: AppState) -> Option<u64> {
+    if s.selected == NONE { return .None }
+    let i: u64 = 0u64
+    while i < s.rows.len() {
+        if s.rows[i] == s.selected { return .Some(i) }
+        i += 1u64
+    }
+    .None
+}
+
+priv fn focus_row(mut cmds: ui.Cmds<Msg>, index: Option<u64>) {
+    match index {
+        .Some(i) => {
+            let k: ui.Id = ui.Id.index(ui.key("root").child("main").child("content").child("left").child("rows"), i)
+            cmds.focus(k)
+        }
+        .None => {}
+    }
+}
+
+pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Kernel32, FileActions, std.sys.Clock, std.sys.Fs } {
     match msg {
         .SetPath { value } => { s.path_input = value }
         .StartScan => { begin_scan(mut s, mut cmds) }
@@ -348,6 +424,7 @@ pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Ke
             } else if s.job.phase is .Done {
                 s.current = s.job.tree.root
                 s.selected = NONE
+                s.map_hover = NONE
                 rebuild_view(mut s)
                 select_first_row(mut s)
             }
@@ -356,7 +433,6 @@ pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Ke
             if s.job.phase is .Running {
                 scan_cancel(mut s.job)
                 s.overlay = Overlay.None
-                let _ = s
             }
         }
         .Select { id } => {
@@ -365,11 +441,22 @@ pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Ke
             if id < tree.nodes.len().to_u32() { s.selected = id }
         }
         .EnterDir { id } => { let _ = enter_dir(mut s, id) }
-        .OpenSelected => { let _ = enter_dir(mut s, s.selected) }
+        .OpenSelected => {
+            let tree: ScanTree = s.job.tree
+            let id: u32 = s.selected
+            if id == NONE || id >= tree.nodes.len().to_u32() || id == tree.root { return }
+            if enter_dir(mut s, id) { return }
+            let path: str = tree.path_of(id)
+            let rc: i32 = FileActions.open(path)
+            if rc != 0i32 {
+                set_toast(mut s, "Не удалось открыть: ${file_error_text(rc)}", mut cmds)
+            }
+        }
         .JumpTo { id } => { jump_to(mut s, id) }
         .GoUp => { let _ = go_up(mut s) }
         .SetMetric { metric } => {
             s.metric = metric
+            s.map_hover = NONE
             rebuild_view(mut s)
         }
         .CycleSort => {
@@ -411,7 +498,10 @@ pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Ke
         }
         .BrowserCancel => { s.overlay = Overlay.None }
         .CloseOverlay => {
-            if s.overlay != Overlay.None {
+            if s.overlay is .Delete {
+                reset_delete(mut s)
+                s.overlay = Overlay.None
+            } else if s.overlay != Overlay.None {
                 s.overlay = Overlay.None
             } else if s.job.phase is .Running {
                 scan_cancel(mut s.job)
@@ -424,10 +514,9 @@ pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Ke
             let id: u32 = if s.selected != NONE { s.selected } else { s.current }
             if id < tree.nodes.len().to_u32() && tree.root_path.len() > 0u64 {
                 let path: str = tree.path_of(id)
-                if reveal_in_explorer(path, is_dir_node(tree.nodes[id])) {
-                    s.status_msg = ""
-                } else {
-                    s.status_msg = "Не удалось открыть Проводник"
+                let rc: i32 = FileActions.reveal(path)
+                if rc != 0i32 {
+                    set_toast(mut s, "Проводник: ${file_error_text(rc)}", mut cmds)
                 }
             }
         }
@@ -442,6 +531,98 @@ pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Ke
                 }
                 .None => {}
             }
+        }
+        .HoverMap { x, y } => {
+            let h: u32 = match hit_rect(s.map_rects.view_of(), x, y) {
+                .Some(ix) => {
+                    let i: u64 = ix.to_u64()
+                    if i < s.map_ids.len() { s.map_ids[i] } else { NONE }
+                }
+                .None => NONE,
+            }
+            if h != s.map_hover { s.map_hover = h }
+        }
+        .LeaveMap => { if s.map_hover != NONE { s.map_hover = NONE } }
+        .AskDelete => {
+            if s.job.phase != .Done { return }
+            let tree: ScanTree = s.job.tree
+            let id: u32 = s.selected
+            if id == NONE || id >= tree.nodes.len().to_u32() || id == tree.root { return }
+            reset_delete(mut s)
+            s.delete_id = id
+            s.overlay = Overlay.Delete
+        }
+        .DeleteMode { permanent } => {
+            if s.overlay != Overlay.Delete { return }
+            s.delete_permanent = permanent
+            if !permanent { s.delete_confirm = false }
+            s.delete_error = ""
+        }
+        .ToggleDeleteConfirm => {
+            if s.overlay != Overlay.Delete || !s.delete_permanent { return }
+            s.delete_confirm = !s.delete_confirm
+            s.delete_error = ""
+        }
+        .CancelDelete => {
+            reset_delete(mut s)
+            if s.overlay is .Delete { s.overlay = Overlay.None }
+            cmds.after(std.time.millis(1), Msg.FocusSelected)
+        }
+        .FocusSelected => {
+            if s.overlay != Overlay.None || s.job.phase != .Done { return }
+            let idx: Option<u64> = selected_row_index(s)
+            focus_row(mut cmds, idx)
+        }
+        .ConfirmDelete => {
+            if s.overlay != Overlay.Delete { return }
+            let tree: ScanTree = s.job.tree
+            let id: u32 = s.delete_id
+            if id == NONE || id >= tree.nodes.len().to_u32() || id == tree.root { reset_delete(mut s); s.overlay = Overlay.None; return }
+            if s.delete_permanent && !s.delete_confirm { return }
+            let path: str = tree.path_of(id)
+            let permanent: bool = s.delete_permanent
+            let name: str = tree.name(id).clone()
+            let rc: i32 = FileActions.delete(path.clone(), permanent)
+            if rc == 1i32 {
+                reset_delete(mut s)
+                s.overlay = Overlay.None
+                cmds.after(std.time.millis(1), Msg.FocusSelected)
+                return
+            }
+            let gone: bool = if rc == 0i32 { true } else {
+                try { !std.sys.Fs.exists(path.clone())? } catch { std.sys.IoError { .. } => false }
+            }
+            if !gone {
+                s.delete_error = "Не удалось удалить: ${file_error_text(rc)}. Объект остался на месте."
+                return
+            }
+            let pos: u64 = 0u64
+            let found: bool = false
+            let ri: u64 = 0u64
+            while ri < s.rows.len() {
+                if s.rows[ri] == id { pos = ri; found = true; break }
+                ri += 1u64
+            }
+            let _ = found
+            let _ = s.job.tree.remove_subtree(id)
+            reset_delete(mut s)
+            s.overlay = Overlay.None
+            rebuild_view(mut s)
+            let next_idx: Option<u64> = if s.rows.len() == 0u64 {
+                s.selected = NONE
+                .None
+            } else {
+                let next: u64 = if pos >= s.rows.len() { s.rows.len() - 1u64 } else { pos }
+                s.selected = s.rows[next]
+                .Some(next)
+            }
+            let _ = next_idx
+            cmds.after(std.time.millis(1), Msg.FocusSelected)
+            let msg: str = if permanent { "Удалено навсегда: ${name}" } else { "Перемещено в корзину: ${name}" }
+            set_toast(mut s, msg, mut cmds)
+        }
+        .ClearToast { token } => {
+            if token == s.toast_token { s.toast_msg = "" }
         }
     }
 }

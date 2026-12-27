@@ -124,6 +124,42 @@ pub fn ScanTree.add_error(mut t: ScanTree, code: u32, path: str, kind: u8) {
     t.errors.push(ScanError { code, path: path.clone(), kind })
 }
 
+/// Unlinks node `id` with its whole subtree and subtracts its totals from all ancestors.
+/// The root, NONE and already-detached nodes are refused. Arena storage is kept (append-only).
+pub fn ScanTree.remove_subtree(mut t: ScanTree, id: u32) -> bool {
+    if id == t.root || id == NONE || id >= t.nodes.len().to_u32() { return false }
+    let n: Node = t.nodes[id]
+    let parent: u32 = n.parent
+    if parent == NONE { return false }
+    let prev: u32 = NONE
+    let cur: u32 = t.nodes[parent].first_child
+    let found: bool = false
+    let mut_cur: u32 = cur
+    while mut_cur != NONE {
+        if mut_cur == id { found = true; break }
+        prev = mut_cur
+        mut_cur = t.nodes[mut_cur].next_sibling
+    }
+    if !found { return false }
+    let next: u32 = t.nodes[id].next_sibling
+    if prev == NONE { t.nodes[parent].first_child = next } else { t.nodes[prev].next_sibling = next }
+    t.nodes[parent].child_count -= 1u32
+    let self_dir: u64 = if is_dir_node(n) { 1u64 } else { 0u64 }
+    let sub_dirs: u64 = n.dirs_total + self_dir
+    let up: u32 = parent
+    let mut_up: u32 = up
+    while mut_up != NONE {
+        t.nodes[mut_up].logical_total -= n.logical_total
+        t.nodes[mut_up].allocated_total -= n.allocated_total
+        t.nodes[mut_up].files_total -= n.files_total
+        t.nodes[mut_up].dirs_total -= sub_dirs
+        mut_up = t.nodes[mut_up].parent
+    }
+    t.nodes[id].parent = NONE
+    t.nodes[id].next_sibling = NONE
+    true
+}
+
 pub fn ScanTree.set_flag(mut t: ScanTree, id: u32, flag: u32) {
     if id != NONE { t.nodes[id].flags |= flag }
 }

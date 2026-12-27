@@ -1,19 +1,35 @@
 namespace diskanalyzer
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Fs } {
     let args = std.os.args()
     provide { Kernel32 } {
         match run_cli(args) {
             .Some(code) => return code,
             .None => {
-                provide { ui.WindowHost } {
+                provide { ui.WindowHost, FileOpsSys, FileActions.Live } {
                     let drives: Vec<str> = logical_drives()
                     let start: str = std.sys.Env.var("USERPROFILE") ?? "C:\\"
                     let init = new_state(drives, start)
-                    let rc: u8 = ui.app.run("Disk Analyzer", 1200.0, 780.0, init, draw_app, |mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>| {
-                        update(mut s, move msg, mut cmds)
-                    })
-                    return rc
+                    load_drive_meta(mut init)
+                    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+                    defer r.close()
+                    let fonts = ui.app.FontSet.new()
+                    fonts.add(FACE_DISPLAY, "Bahnschrift", 2u8)
+                    fonts.add(FACE_MONO_UI, "Cascadia Mono", 2u8)
+                    r.set_fonts(move fonts)
+                    let cont: bool = true
+                    let st = init
+                    while cont {
+                        cont = r.next(mut st, |_s, mut sh| {
+                            sh.window(ui.app.MAIN, "Disk Analyzer", 1200.0, 780.0)
+                        }, |_w, s, mut v| {
+                            draw_app(s, mut v)
+                        }, |mut s, move msg, mut cmds| {
+                            update(mut s, move msg, mut cmds)
+                        })
+                    }
+                    if r.open_error_count() > 0u64 { return 2u8 }
+                    return 0u8
                 }
             }
         }

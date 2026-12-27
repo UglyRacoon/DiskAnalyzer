@@ -1,0 +1,95 @@
+namespace diskanalyzer
+
+@repr(C)
+pub struct DriveInfoRaw {
+    pub kind: u32
+    pub label_len: u32
+    pub total: u64
+    pub free_bytes: u64
+    pub label: [u8; 256]
+}
+
+pub extern service FileOpsSys {
+    fn recycle(path: [u8]) -> i32 = "da_fileops_recycle"
+    fn delete_permanent(path: [u8]) -> i32 = "da_fileops_delete_permanent"
+    fn open_path(path: [u8]) -> i32 = "da_fileops_open_path"
+    fn reveal(path: [u8]) -> i32 = "da_fileops_reveal"
+    fn drive_info(root: [u8], mut out: DriveInfoRaw) -> i32 = "da_fileops_drive_info"
+}
+
+pub struct DriveInfo {
+    pub kind: u8 = 0u8
+    pub total: u64 = 0u64
+    pub free_bytes: u64 = 0u64
+    pub label: str = ""
+}
+
+pub service FileActions {
+    fn delete(path: str, permanent: bool) -> i32
+    fn open(path: str) -> i32
+    fn reveal(path: str) -> i32
+    fn drive_info(root: str) -> Option<DriveInfo>
+}
+
+pub layer FileActions.Live: FileActions needs { FileOpsSys } {
+    fn delete(path: str, permanent: bool) -> i32 {
+        let raw = std.bytes.of_str(path)
+        if permanent { FileOpsSys.delete_permanent(raw.view_of()) } else { FileOpsSys.recycle(raw.view_of()) }
+    }
+    fn open(path: str) -> i32 {
+        let raw = std.bytes.of_str(path)
+        FileOpsSys.open_path(raw.view_of())
+    }
+    fn reveal(path: str) -> i32 {
+        let raw = std.bytes.of_str(path)
+        FileOpsSys.reveal(raw.view_of())
+    }
+    fn drive_info(root: str) -> Option<DriveInfo> {
+        let raw = std.bytes.of_str(root)
+        let out = DriveInfoRaw { kind: 0u32, label_len: 0u32, total: 0u64, free_bytes: 0u64, label: [0u8; 256] }
+        let rc: i32 = FileOpsSys.drive_info(raw.view_of(), mut out)
+        if rc != 0i32 { return .None }
+        let n: u64 = out.label_len.to_u64()
+        let label: str = ""
+        if n > 0u64 {
+            let buf: Vec<u8> = Vec.with_capacity<u8>(n)
+            let i: u64 = 0u64
+            while i < n {
+                buf.push(out.label[i])
+                i += 1u64
+            }
+            label = std.text.from_utf8_lossy(buf.view_of())
+        }
+        .Some(DriveInfo { kind: out.kind.to_u8(), total: out.total, free_bytes: out.free_bytes, label })
+    }
+}
+
+/// Deterministic in-memory layer for tests. Paths containing "fail_delete", "fail_open" or
+/// "fail_reveal" fail with access denied.
+pub layer FileActions.Fake: FileActions {
+    fn delete(path: str, _permanent: bool) -> i32 {
+        if path.contains("fail_delete") { 2i32 } else { 0i32 }
+    }
+    fn open(path: str) -> i32 {
+        if path.contains("fail_open") { 2i32 } else { 0i32 }
+    }
+    fn reveal(path: str) -> i32 {
+        if path.contains("fail_reveal") { 2i32 } else { 0i32 }
+    }
+    fn drive_info(root: str) -> Option<DriveInfo> {
+        if root.len() == 0u64 { return .None }
+        .Some(DriveInfo { kind: 3u8, total: 512_000_000_000u64, free_bytes: 200_000_000_000u64, label: "TestDisk" })
+    }
+}
+
+pub fn file_error_text(code: i32) -> str {
+    match code {
+        0i32 => "",
+        1i32 => "операция отменена",
+        2i32 => "доступ запрещён",
+        3i32 => "файл открыт в другой программе",
+        4i32 => "объект уже не существует",
+        5i32 => "недопустимый путь",
+        _ => "ошибка Windows",
+    }
+}
