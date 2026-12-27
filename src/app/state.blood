@@ -526,9 +526,15 @@ pub fn update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Ke
                 scan_cancel(mut s.job)
                 s.show_home = true
             } else if s.job.phase is .Done && !s.show_home {
-                s.show_home = true
-                s.map_hover = NONE
-                s.status_msg = ""
+                let tree: ScanTree = s.job.tree
+                if s.current != tree.root && s.current < tree.nodes.len().to_u32() {
+                    let _ = go_up(mut s)
+                    cmds.after(std.time.millis(1), Msg.FocusSelected)
+                } else {
+                    s.show_home = true
+                    s.map_hover = NONE
+                    s.status_msg = ""
+                }
             }
         }
         .GoHome => {

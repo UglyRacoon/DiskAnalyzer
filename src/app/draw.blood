@@ -809,7 +809,16 @@ priv fn draw_footer(mut v: ui.View<Msg>, s: AppState, p: Pal) {
                 v.text("hint", "ВЫБЕРИТЕ СТРОКУ ИЛИ ПЛИТКУ КАРТЫ", hint)
                 v.space()
                 let keys = st(mut v, p.subtle, f_mono(9.2))
-                v.text("keys", "ENTER / 2×КЛИК ОТКРЫТЬ · DEL УДАЛИТЬ · F5 ПОВТОР · CTRL+O ОБЗОР · ESC НА ГЛАВНУЮ", keys)
+                let keys_txt: str = if s.job.phase is .Done && !s.show_home {
+                    if s.current != s.job.tree.root {
+                        "ENTER / 2×КЛИК ОТКРЫТЬ · DEL УДАЛИТЬ · F5 ПОВТОР · CTRL+O ОБЗОР · ESC НАЗАД"
+                    } else {
+                        "ENTER / 2×КЛИК ОТКРЫТЬ · DEL УДАЛИТЬ · F5 ПОВТОР · CTRL+O ОБЗОР · ESC НА ГЛАВНУЮ"
+                    }
+                } else {
+                    "F5 ПОВТОР · CTRL+O ОБЗОР"
+                }
+                v.text_box("keys", keys_txt, .Hug, .Hug, keys)
             }
         }
     }

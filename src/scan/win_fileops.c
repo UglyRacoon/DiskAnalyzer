@@ -314,14 +314,67 @@ static HICON da_make_diamond_icon(int size, int draw_diamond) {
     return icon;
 }
 
+static HICON da_make_solid_icon(int size, uint8_t r, uint8_t g, uint8_t b) {
+    if (size < 8 || size > 64) return NULL;
+    BITMAPV5HEADER bi;
+    memset(&bi, 0, sizeof bi);
+    bi.bV5Size = (DWORD)sizeof(BITMAPV5HEADER);
+    bi.bV5Width = size;
+    bi.bV5Height = -size;
+    bi.bV5Planes = 1u;
+    bi.bV5BitCount = 32u;
+    bi.bV5Compression = BI_BITFIELDS;
+    bi.bV5RedMask = 0x00FF0000u;
+    bi.bV5GreenMask = 0x0000FF00u;
+    bi.bV5BlueMask = 0x000000FFu;
+    bi.bV5AlphaMask = 0xFF000000u;
+    HDC hdc = CreateCompatibleDC(NULL);
+    if (hdc == NULL) return NULL;
+    void *bits = NULL;
+    HBITMAP color = CreateDIBSection(hdc, (BITMAPINFO *)(void *)&bi, DIB_RGB_COLORS, &bits, NULL, 0u);
+    if (color == NULL || bits == NULL) {
+        if (color != NULL) DeleteObject(color);
+        DeleteDC(hdc);
+        return NULL;
+    }
+    uint8_t *px = (uint8_t *)bits;
+    size_t count = (size_t)size * (size_t)size;
+    size_t i;
+    for (i = 0; i < count; i++) {
+        px[i * 4u + 0u] = b;
+        px[i * 4u + 1u] = g;
+        px[i * 4u + 2u] = r;
+        px[i * 4u + 3u] = 255u;
+    }
+    size_t stride = (((size_t)size + 15u) / 16u) * 2u;
+    uint8_t *zero_bits = (uint8_t *)calloc(1u, stride * (size_t)size);
+    HBITMAP mask = zero_bits != NULL ? CreateBitmap(size, size, 1u, 1u, zero_bits) : NULL;
+    free(zero_bits);
+    HICON icon = NULL;
+    if (mask != NULL) {
+        ICONINFO ii;
+        memset(&ii, 0, sizeof ii);
+        ii.fIcon = TRUE;
+        ii.hbmMask = mask;
+        ii.hbmColor = color;
+        icon = CreateIconIndirect(&ii);
+        DeleteObject(mask);
+    }
+    DeleteObject(color);
+    DeleteDC(hdc);
+    return icon;
+}
+
 static HWND g_chrome_hwnd = NULL;
 static int32_t g_chrome_theme = -1;
 static HICON g_icon_big = NULL;
-static HICON g_icon_blank = NULL;
+static HICON g_icon_blank_dark = NULL;
+static HICON g_icon_blank_light = NULL;
 
 static void da_ensure_icons(void) {
     if (g_icon_big == NULL) g_icon_big = da_make_diamond_icon(48, 1);
-    if (g_icon_blank == NULL) g_icon_blank = da_make_diamond_icon(16, 0);
+    if (g_icon_blank_dark == NULL) g_icon_blank_dark = da_make_solid_icon(16, 0x09, 0x09, 0x0B);
+    if (g_icon_blank_light == NULL) g_icon_blank_light = da_make_solid_icon(16, 0xF4, 0xEE, 0xE8);
 }
 
 __declspec(dllexport) int32_t da_fileops_window_chrome(int32_t dark) {
@@ -351,13 +404,22 @@ __declspec(dllexport) int32_t da_fileops_window_chrome(int32_t dark) {
         (void)DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &edge, sizeof edge);
     }
 
+    // No application icon in the native title bar: WS_EX_DLGMODALFRAME drops
+    // the small caption icon while keeping the system minimize/maximize/close
+    // buttons, and a solid small icon matching the caption is a fallback for
+    // Windows builds that still reserve and draw the 16px slot.
+    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if ((ex & WS_EX_DLGMODALFRAME) == 0) {
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_DLGMODALFRAME);
+    }
     if (g_icon_big != NULL) {
         SendMessageW(hwnd, WM_SETICON, (WPARAM)ICON_BIG, (LPARAM)g_icon_big);
         SetClassLongPtrW(hwnd, GCLP_HICON, (LONG_PTR)g_icon_big);
     }
-    if (g_icon_blank != NULL) {
-        SendMessageW(hwnd, WM_SETICON, (WPARAM)ICON_SMALL, (LPARAM)g_icon_blank);
-        SetClassLongPtrW(hwnd, GCLP_HICONSM, (LONG_PTR)g_icon_blank);
+    HICON blank = dark ? g_icon_blank_dark : g_icon_blank_light;
+    if (blank != NULL) {
+        SendMessageW(hwnd, WM_SETICON, (WPARAM)ICON_SMALL, (LPARAM)blank);
+        SetClassLongPtrW(hwnd, GCLP_HICONSM, (LONG_PTR)blank);
     }
     // Nudge the non-client frame to repaint after attribute/icon changes.
     SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);

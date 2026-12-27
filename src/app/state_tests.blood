@@ -845,3 +845,42 @@ test "OpenRow opens a file through FileActions and reports failures" {
         assert mut_s.toast_msg.contains("Не удалось открыть")
     }
 }
+
+test "Escape goes up one folder at a time before returning home" {
+    if std.os.target_os() != 2u8 { return }
+    provide { Kernel32, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Test, FileActions.Fake } {
+        let td = std.r#test.TempDir.with_prefix("da_esc_up")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root: str = td.path()
+        std.sys.Fs.make_dir_all(join_path(root.clone(), "a\\b"))?
+        std.sys.write_text(join_path(root.clone(), "a\\b\\data.bin"), "x".repeat(2000u64))?
+        let mut_s = scanned_state(root.clone())
+        let t: ScanTree = mut_s.job.tree
+        let a_id = child_by_name(t, 0u32, "a")
+        let b_id = child_by_name(t, a_id, "b")
+        assert a_id != NONE && b_id != NONE
+        let c0 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.EnterDir { id: a_id }, mut c0)
+        assert mut_s.current == a_id
+        let c1 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.EnterDir { id: b_id }, mut c1)
+        assert mut_s.current == b_id
+        let c2 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.CloseOverlay, mut c2)
+        assert mut_s.current == a_id
+        assert !mut_s.show_home
+        assert mut_s.selected == b_id
+        let c3 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.CloseOverlay, mut c3)
+        assert mut_s.current == 0u32
+        assert !mut_s.show_home
+        assert mut_s.job.phase is .Done
+        let c4 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.CloseOverlay, mut c4)
+        assert mut_s.show_home
+        let c5 = ui.Cmds.new<Msg>()
+        update(mut mut_s, Msg.ResumeResults, mut c5)
+        assert !mut_s.show_home
+        assert mut_s.current == 0u32
+    }
+}
