@@ -8,6 +8,7 @@
 [![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0A0A0A?style=for-the-badge&logo=windows&logoColor=white)](#)
 [![Blood](https://img.shields.io/badge/Blood-0.0.22-DC1F3A?style=for-the-badge)](#)
 [![License](https://img.shields.io/badge/License-MIT-FFE6A3?style=for-the-badge)](#-лицензия)
+[![BloodPkg](https://bloodpkg.org/badge/uglyracoon/diskanalyzer.svg)](https://bloodpkg.org/pkg/uglyracoon/diskanalyzer/)
 
 <img src="docs/screenshots/results-dark.png" alt="Disk Analyzer — результаты сканирования" width="100%">
 
